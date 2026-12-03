@@ -2654,6 +2654,37 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     ],
   },
   {
+    key: 'knowledgeBase',
+    summary: 'Host owner of knowledge selection, management configuration, and RAG retrieval.',
+    description: 'Host owner of knowledge selection, management configuration, and RAG retrieval.',
+    methods: [
+      {
+        signature: '@Remote(\'info\') async info(): Promise<KnowledgeInfoValue>',
+        description: 'Return deployment-safe knowledge UI settings.',
+        parameters: [],
+        returns: 'management URL, selection cap, and credential presence.',
+      },
+      {
+        signature: '@Remote(\'spaces\') async spaces(request: KnowledgeSpacesRequest, signal: AbortSignal): Promise<KnowledgeSpacesValue>',
+        description: 'List accessible knowledge nodes through the Host API Key.',
+        parameters: [{ name: 'request', description: 'live Session whose browser is asking.' }, { name: 'signal', description: 'caller cancellation.' }],
+        returns: 'accessible spaces and folders.',
+      },
+      {
+        signature: '@Remote(\'bind\') bind(request: KnowledgeBindRequest): Promise<KnowledgeBaseBinding>',
+        description: 'Replace one Session\'s selected knowledge Spaces.',
+        parameters: [{ name: 'request', description: 'selection and exact observed revision.' }],
+        returns: 'the committed binding.',
+      },
+      {
+        signature: '@Remote(\'clear\') clear(request: KnowledgeClearRequest): Promise<void>',
+        description: 'Clear one Session\'s knowledge binding.',
+        parameters: [{ name: 'request', description: 'Session and exact observed revision.' }],
+        returns: 'after the tombstone binding is durable.',
+      },
+    ],
+  },
+  {
     key: 'liveshareShares',
     summary: 'Owner-only Remote surface over the share-management operations.',
     description: 'Owner-only Remote surface over the share-management operations.\n\nThe Gateway decides each call through remote access, so a `share-viewer` Peer is refused before a method runs; the owner Peer reaches the one implementation that owns each share-management side effect. `create` takes its Session as the `sessionId` of its single request object, so the Session resource kind\'s default resolver names that Session for the call without a reader declared here.',
@@ -9207,6 +9238,34 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'JsonValue',
     declaration: 'export type JsonValue = null | boolean | number | string | JsonValue[] | {\n    [key: string]: JsonValue;\n};',
+  },
+  {
+    name: 'KnowledgeBaseBinding',
+    declaration: 'export interface KnowledgeBaseBinding {\n    readonly spaceIds: readonly string[];\n    readonly revision: string;\n    readonly updatedAt: number;\n}',
+  },
+  {
+    name: 'KnowledgeBindRequest',
+    declaration: 'export interface KnowledgeBindRequest {\n    readonly sessionId: SessionId;\n    readonly spaceIds: readonly string[];\n    readonly ifRevision: string | null;\n}',
+  },
+  {
+    name: 'KnowledgeClearRequest',
+    declaration: 'export interface KnowledgeClearRequest {\n    readonly sessionId: SessionId;\n    readonly ifRevision: string | null;\n}',
+  },
+  {
+    name: 'KnowledgeInfoValue',
+    declaration: 'export interface KnowledgeInfoValue {\n    readonly configured: boolean;\n    readonly uiUrl: string;\n    readonly maxSpaces: number;\n}',
+  },
+  {
+    name: 'KnowledgeSpacesRequest',
+    declaration: 'export interface KnowledgeSpacesRequest {\n    readonly sessionId: SessionId;\n}',
+  },
+  {
+    name: 'KnowledgeSpaceSummary',
+    declaration: 'export interface KnowledgeSpaceSummary {\n    readonly id: string;\n    readonly name: string;\n    readonly kind: \'space\' | \'folder\';\n    readonly parentSpaceId: string | null;\n    readonly description: string;\n    readonly embeddingModel?: string | undefined;\n}',
+  },
+  {
+    name: 'KnowledgeSpacesValue',
+    declaration: 'export interface KnowledgeSpacesValue {\n    readonly spaces: readonly KnowledgeSpaceSummary[];\n}',
   },
   {
     name: 'KnownSubagentCatalogFields',

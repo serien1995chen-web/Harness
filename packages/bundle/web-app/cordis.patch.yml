@@ -64,6 +64,23 @@
       config:
         maxNoteBytes: 8192
 
+    # Session-scoped knowledge selection, retrieval, and the embedded
+    # management workspace. The API key reference never leaves the Host.
+    - id: knowledge-base
+      name: '@deepseek-ai/dsh-knowledge-base'
+      config:
+        baseUrl: !!js process.env.KB_INTEGRATION_BASE_URL ?? 'http://127.0.0.1:3010'
+        uiUrl: !!js process.env.KB_INTEGRATION_UI_URL ?? 'http://127.0.0.1:3010/dataset/list'
+        workspaceId: !!js process.env.KB_INTEGRATION_WORKSPACE_ID ?? 'ws_compose_local'
+        apiKeyEnv: KB_INTEGRATION_API_KEY
+        maxFragments: 8
+        tokenBudget: 4000
+        maxSpaces: 20
+        requestTimeoutMs: 60000
+
+    - id: ui-knowledge-base
+      name: '@deepseek-ai/dsh-client-ui-knowledge-base'
+
     # Browser Session export: `/export` command plus the shared download dialog.
     - id: session-log-download
       name: '@deepseek-ai/dsh-session-log-export'

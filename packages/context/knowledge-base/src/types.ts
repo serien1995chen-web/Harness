@@ -1,0 +1,107 @@
+import type { ContextFormed } from '@deepseek-ai/dsh-llm'
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
+import type {} from '@deepseek-ai/dsh-typert-protocol'
+
+/** One knowledge Space or folder that the configured integration Key can read. */
+export interface KnowledgeSpaceSummary {
+  readonly id: string
+  readonly name: string
+  readonly kind: 'space' | 'folder'
+  readonly parentSpaceId: string | null
+  readonly description: string
+  readonly embeddingModel?: string | undefined
+}
+
+/** Current per-Session knowledge binding. */
+export interface KnowledgeBaseBinding {
+  /** Selected searchable Space ids in selection order. */
+  readonly spaceIds: readonly string[]
+  /** Opaque compare-and-set revision. */
+  readonly revision: string
+  /** Host timestamp of the durable binding event. */
+  readonly updatedAt: number
+}
+
+/** List accessible knowledge nodes for one live Session. */
+export interface KnowledgeSpacesRequest {
+  readonly sessionId: SessionId
+}
+
+/** Accessible nodes for the picker. */
+export interface KnowledgeSpacesValue {
+  readonly spaces: readonly KnowledgeSpaceSummary[]
+}
+
+/** Replace the selected Space set after comparing the observed revision. */
+export interface KnowledgeBindRequest {
+  readonly sessionId: SessionId
+  readonly spaceIds: readonly string[]
+  readonly ifRevision: string | null
+}
+
+/** Clear one Session binding after comparing the observed revision. */
+export interface KnowledgeClearRequest {
+  readonly sessionId: SessionId
+  readonly ifRevision: string | null
+}
+
+/** Deployment-facing information safe to expose to the browser. */
+export interface KnowledgeInfoValue {
+  readonly configured: boolean
+  readonly uiUrl: string
+  readonly maxSpaces: number
+}
+
+/** One stable untrusted reference fragment returned by the knowledge API. */
+export interface KnowledgeFragment {
+  readonly citationId: string
+  readonly knowledgeSpaceId: string
+  readonly knowledgeSpaceName: string
+  readonly sourceId: string
+  readonly sourceName: string
+  readonly segmentId: string
+  readonly title: string
+  readonly text: string
+  readonly score: number
+  readonly sourceUrl: string | null
+}
+
+/** Aggregated retrieval payload consumed by the Host prompt injector. */
+export interface KnowledgeRetrieval {
+  readonly searchId: string
+  readonly partial: boolean
+  readonly degraded: readonly string[]
+  readonly fragments: readonly KnowledgeFragment[]
+  readonly contextText: string
+  readonly durationMs: number
+}
+
+declare module '@deepseek-ai/dsh-session/types' {
+  interface SessionEventMap {
+    /** Log-only current knowledge-base selection; an empty set means unbound. */
+    'knowledge-base/binding-set': KnowledgeBaseBinding
+  }
+}
+
+declare module '@deepseek-ai/dsh-session-projection/types' {
+  interface SessionProjectionMap {
+    /** Current knowledge binding, or null before selection and after clearing. */
+    knowledgeBaseBinding: KnowledgeBaseBinding | null
+  }
+}
+
+declare module '@deepseek-ai/dsh-llm' {
+  interface MessageSourceMap {
+    'knowledge-base': { kind: 'knowledge-base' } & ContextFormed
+  }
+}
+
+declare module '@deepseek-ai/dsh-typert-protocol' {
+  interface RemoteErrorDetailsMap {
+    'knowledge-base/request-failed': { readonly code?: string }
+    'knowledge-base/session-unavailable': { readonly sessionId: SessionId }
+    'knowledge-base/binding-conflict': { readonly current: KnowledgeBaseBinding | null }
+    'knowledge-base/persistence-unavailable': {}
+    'knowledge-base/space-unavailable': { readonly spaceIds: readonly string[] }
+  }
+}

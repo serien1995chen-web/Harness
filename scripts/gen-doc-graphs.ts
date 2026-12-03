@@ -1125,6 +1125,14 @@ const SERVICE_ROLES: ServiceRole[] = [
     mode: 'service',
     note: 'Publishes the owner share-management operations as one Typert Remote namespace that the owner client face calls; every method delegates to the same operations the same-origin routes used.',
   },
+  {
+    key: 'knowledgeBase',
+    pkg: 'knowledge-base',
+    title: 'Session knowledge binding and retrieval Remote',
+    mode: 'service',
+    consumers: ['client-ui-knowledge-base'],
+    note: 'Owns per-Session selection, HTTP retrieval through the external knowledge API, durable context injection, and the Remote surface consumed by the knowledge picker and management panel.',
+  },
 ]
 
 function generatedHeader(title: string): string[] {

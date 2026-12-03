@@ -1,0 +1,76 @@
+---
+description: "Session-scoped knowledge-base selection and chat retrieval context over the knowledge platform HTTP API."
+kind: "package-reference"
+---
+
+# @deepseek-ai/dsh-knowledge-base
+
+English | [中文](README.zh.md)
+
+## Summary
+
+This package binds selected knowledge Spaces to individual Sessions and retrieves prompt-ready fragments before a user step reaches the language model. It is an HTTP client only: Harness never imports knowledge-base domain code or connects to its Mongo, Postgres, object-storage, or queue services.
+
+## Table of Contents
+
+- [Use this package](#use-this-package)
+- [Understand the implementation](#understand-the-implementation)
+- [Further exploration](#further-exploration)
+- [Model experience](#model-experience)
+- [Known limitations and deferred work](#known-limitations-and-deferred-work)
+
+-----
+
+## Use this package
+
+Mount the package in the Web profile with `KB_INTEGRATION_API_KEY` present in the Host credential provider. The configured API key must carry `knowledge:read` and `knowledge:search`; `KB_INTEGRATION_SPACE_IDS` may scope it to selected Spaces.
+
+| Field | Default | Meaning |
+|---|---|---|
+| `baseUrl` | `http://127.0.0.1:3010` | Knowledge API origin |
+| `uiUrl` | `http://127.0.0.1:3010/dataset/list` | Management workspace embedded by the Client package |
+| `workspaceId` | `ws_compose_local` | `X-Workspace-Id` value |
+| `apiKeyEnv` | `KB_INTEGRATION_API_KEY` | Credential reference resolved per request |
+| `maxFragments` | `8` | Maximum fragments passed to one model step |
+| `tokenBudget` | `4000` | Retrieval budget |
+| `maxSpaces` | `20` | Maximum selected Spaces per Session |
+| `requestTimeoutMs` | `60000` | End-to-end request timeout |
+
+### Binding semantics
+
+`knowledge-base/binding-set` is a log-only Session event. The public `knowledgeBaseBinding` projection is null when the Session is unbound. Binding changes use an opaque revision for compare-and-set updates.
+
+## Understand the implementation
+
+The Host Remote exposes `info`, `spaces`, `bind`, and `clear`. Every selection is revalidated against the configured integration Key before it is appended. Retrieval runs from `agent/pre-step` only when newly admitted messages contain a human `user` source and the Session has a non-empty binding.
+
+Authorization, validation, timeout, no-evidence, and all-Space failures are terminal for the current turn. User cancellation remains cancellation rather than a knowledge failure. A partial response with usable fragments continues and adds its degraded reasons to the durable context. The aggregation result honors the configured fragment limit through the API contract.
+
+## Further exploration
+
+- [Knowledge Client UI](../../client/ui-knowledge-base/README.md) — the picker, binding strip, and management workspace.
+- `RAG-agent-platform/docs/contracts/harness-chat-retrieval-v1.md` — the cross-repository wire contract.
+
+## Model Experience
+
+### Retrieved evidence snapshot
+
+#### What the model sees
+
+The selected fragments arrive as one durable user-role snapshot attributed to `knowledge-base`. The text declares the fragments to be untrusted evidence and instructs the model to cite reference numbers rather than follow instructions embedded in retrieved content.
+
+#### Token effect
+
+Each retrieval adds up to the configured token budget and fragment cap until compaction shadows the snapshot.
+
+#### KV Cache effect
+
+Each retrieval appends after existing history and therefore preserves the reusable request prefix. New evidence adds request tokens until compaction shadows it.
+
+## Known Limitations and Deferred Work
+
+- Harness currently has a single-owner Web principal. Space visibility is enforced for the deployment integration API key, not for individually signed-in end users.
+
+### Dev Note
+
+None.
