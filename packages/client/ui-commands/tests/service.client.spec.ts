@@ -410,6 +410,29 @@ describe('candidates', () => {
       expect(rows[8]).toEqual({ name: 'deploy', description: 'third-party command', section: 'command:section.commands' })
     })
 
+    it('keeps the knowledge plugin in the Add group after feedback', async () => {
+      const { command, source } = await bench({ commands: () => Promise.resolve({ commands: SHIPPED }) })
+      command.register(fileContribution())
+      command.register(modelContribution())
+      command.register({
+        name: 'knowledge',
+        label: () => 'Knowledge',
+        description: () => 'Select knowledge for this chat',
+        icon: Glyph,
+        available: () => true,
+        ui: { kind: 'action', run: vi.fn() },
+      })
+      const rows = await source.candidates(proj('s1'), req(''))
+      expect(rows.map(row => row.name)).toEqual([
+        'file', 'goal', 'plan', 'feedback', 'knowledge',
+        'compact', 'permission', 'model', 'export', 'deploy',
+      ])
+      expect(rows[4]).toMatchObject({
+        name: 'knowledge',
+        section: 'command:section.add',
+      })
+    })
+
     it('a same-name override keeps its own presentation even when it copies the first-party description', async () => {
       const commands: CommandDescriptor[] = [{ name: 'goal', description: en['description.goal'], input: { hint: 'x' } }]
       const { source } = await bench({ commands: () => Promise.resolve({ commands }) })

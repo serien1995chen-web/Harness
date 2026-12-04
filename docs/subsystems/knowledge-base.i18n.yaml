@@ -1,0 +1,22 @@
+# Bilingual-pair consistency record for knowledge-base.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/subsystems/knowledge-base.md
+/knowledge-base:
+  en: 0f091fa6d71d9e1d
+  zh: c70efca6b93e69e4
+/knowledge-base/summary:
+  en: c240ac50d5ce047d
+  zh: b0dd5003270bef22
+/knowledge-base/binding:
+  en: 4c9787b3c23c41d1
+  zh: d3888f09c5f04497
+/knowledge-base/retrieval:
+  en: 529df819313983ca
+  zh: c6ebf03a9e9aeba7
+/knowledge-base/client:
+  en: 56e8896f17e159e3
+  zh: eb51c6aa4d979e5c
+/knowledge-base/failures:
+  en: 600ce627f14bd284
+  zh: 646c1cc5ce0594f8
