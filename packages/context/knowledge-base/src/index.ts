@@ -1,5 +1,3 @@
 export { KnowledgeBaseError } from './error.ts'
 export { KnowledgeBaseService, KnowledgeBaseService as default } from './service.ts'
-export { Config } from './config.ts'
-export type { Config as KnowledgeBaseConfig } from './config.ts'
 export type * from './types.ts'
