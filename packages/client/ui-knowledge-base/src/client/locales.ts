@@ -77,6 +77,7 @@ export const en: Dictionary = {
   close: 'Close',
 }
 
+/* jscpd:ignore-start */
 /** Japanese dictionary with English fallback copy. */
 export const ja: Dictionary = {
   'menu.label': 'ナレッジベース',
@@ -293,3 +294,4 @@ export const pt: Dictionary = {
   'panel.openExternal': 'Open in new window',
   close: 'Close',
 }
+/* jscpd:ignore-end */

@@ -9,9 +9,11 @@
 name: Release (vendor)
 
 on:
-  pull_request:
+  workflow_call:
   push:
-    branches: [master]
+    branches: [main]
+  schedule:
+    - cron: '57 18 * * *'
   workflow_dispatch:
 
 permissions:

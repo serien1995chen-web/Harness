@@ -28,10 +28,13 @@ name: E2E (real DeepSeek API)
 # Note: scheduled triggers are auto-disabled after 60 days of repo inactivity;
 # push/pull_request/workflow_dispatch act as backstops.
 on:
+  workflow_call:
+    secrets:
+      DEEPSEEK_API_KEY_EXTERNAL:
+        required: false
   workflow_dispatch:
   push:
-    branches: [main, master]
-  pull_request:
+    branches: [main]
   schedule:
     # 00:17 UTC nightly = 08:17 Asia/Shanghai — off the top-of-hour cron stampede.
     - cron: '17 0 * * *'
@@ -57,11 +60,12 @@ jobs:
       ${{ vars.DSH_CI_FAILOVER_LINUX == 'blacksmith'
           && 'blacksmith-4vcpu-ubuntu-2404' || 'ubuntu-latest' }}
     name: e2e
-    # Run on every trusted event. Skip untrusted PRs (forks + Dependabot) where
-    # the secret is withheld — they would otherwise hard-fail the preflight.
+    # Real-API execution is an explicit repository opt-in. Fork and Dependabot
+    # runs remain keyless even when the repository variable is enabled.
     if: >-
-      github.event_name != 'pull_request'
-      || !(github.event.pull_request.head.repo.fork || github.event.pull_request.user.login == 'dependabot[bot]')
+      vars.DSH_ENABLE_REAL_API_TESTS == 'true'
+      && (github.event_name != 'pull_request'
+        || !(github.event.pull_request.head.repo.fork || github.event.pull_request.user.login == 'dependabot[bot]'))
     # Profile e2e files can each own several complete dsh subprocess trees, so
     # four file workers preserve process/PTY headroom. Tests retain 120s/test
     # and retry 2; 45m still bounds retry storms against a slow API.

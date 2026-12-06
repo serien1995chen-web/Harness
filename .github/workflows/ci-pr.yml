@@ -1,0 +1,223 @@
+name: PR checks
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-checks-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  PRIMARY_NODE_VERSION: '^24.22.3'
+  DSH_TELEMETRY_DISABLED: '1'
+
+jobs:
+  scope:
+    name: classify changes
+    runs-on: ubuntu-24.04
+    outputs:
+      docs: ${{ steps.scope.outputs.docs }}
+      docsOnly: ${{ steps.scope.outputs.docsOnly }}
+      knowledge: ${{ steps.scope.outputs.knowledge }}
+      web: ${{ steps.scope.outputs.web }}
+      python: ${{ steps.scope.outputs.python }}
+      windows: ${{ steps.scope.outputs.windows }}
+      native: ${{ steps.scope.outputs.native }}
+      release: ${{ steps.scope.outputs.release }}
+      linux: ${{ steps.scope.outputs.linux }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: ${{ env.PRIMARY_NODE_VERSION }}
+          package-manager-cache: false
+      - name: Classify pull-request paths
+        id: scope
+        env:
+          BASE_REF: origin/${{ github.base_ref }}
+        run: |
+          set -o pipefail
+          node scripts/ci-pr-scope.ts --base "$BASE_REF" --github-output | tee -a "$GITHUB_OUTPUT"
+
+  fast-static:
+    name: fast static
+    needs: scope
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v5.0.0
+        with:
+          dest: ${{ runner.temp }}/setup-pnpm-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: ${{ env.PRIMARY_NODE_VERSION }}
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run typecheck
+      - run: pnpm run check:ci:lint:contracts-ready
+
+  fast-build:
+    name: fast build and focused tests
+    needs: scope
+    if: needs.scope.outputs.docsOnly != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v5.0.0
+        with:
+          dest: ${{ runner.temp }}/setup-pnpm-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: ${{ env.PRIMARY_NODE_VERSION }}
+      - run: pnpm install --frozen-lockfile
+      - name: Build artifacts
+        run: pnpm run build:artifacts
+      - name: Documentation gates
+        if: needs.scope.outputs.docs == 'true'
+        run: pnpm run test:docs
+      - name: Knowledge-base unit and integration tests
+        if: needs.scope.outputs.knowledge == 'true'
+        run: >-
+          pnpm exec vitest run
+          packages/context/knowledge-base/tests
+          packages/client/ui-knowledge-base/tests
+          packages/client/ui-commands/tests/service.client.spec.ts
+      - name: Install focused browser
+        if: needs.scope.outputs.web == 'true'
+        run: pnpm --filter @deepseek-ai/dsh-web-frontend exec playwright install --with-deps chromium
+      - name: Focused browser tests
+        if: needs.scope.outputs.web == 'true'
+        run: >-
+          pnpm exec vitest run --config vitest.web.config.ts
+          apps/web/tests/knowledge-base.e2e.ts
+          apps/web/tests/client-plugin-live.e2e.ts
+
+  linux-full:
+    name: selected Linux suite
+    needs: scope
+    if: needs.scope.outputs.linux == 'true'
+    uses: ./.github/workflows/ci.yml
+
+  windows:
+    name: selected Windows suite
+    needs: scope
+    if: needs.scope.outputs.windows == 'true'
+    uses: ./.github/workflows/ci-windows.yml
+
+  python:
+    name: selected Python suite
+    needs: scope
+    if: needs.scope.outputs.python == 'true'
+    uses: ./.github/workflows/ci-python.yml
+    secrets: inherit
+
+  native:
+    name: selected native suite
+    needs: scope
+    if: needs.scope.outputs.native == 'true'
+    uses: ./.github/workflows/node-addon-system.yml
+
+  release-dsh:
+    name: selected DSH release checks
+    needs: scope
+    if: needs.scope.outputs.release == 'true'
+    uses: ./.github/workflows/release.yml
+
+  release-vendor:
+    name: selected vendor release checks
+    needs: scope
+    if: needs.scope.outputs.release == 'true'
+    uses: ./.github/workflows/release-vendor.yml
+
+  preview:
+    name: selected PR preview
+    needs: scope
+    if: needs.scope.outputs.web == 'true'
+    permissions:
+      contents: read
+      pull-requests: write
+    uses: ./.github/workflows/build-preview-cloudflare.yml
+
+  real-api:
+    name: opt-in real API
+    needs: scope
+    if: vars.DSH_ENABLE_REAL_API_TESTS == 'true'
+    uses: ./.github/workflows/e2e.yml
+    secrets: inherit
+
+  pr-checks-passed:
+    name: PR checks passed
+    needs:
+      - scope
+      - fast-static
+      - fast-build
+      - linux-full
+      - windows
+      - python
+      - native
+      - release-dsh
+      - release-vendor
+      - preview
+      - real-api
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require every selected lane to succeed
+        env:
+          SCOPE_RESULT: ${{ needs.scope.result }}
+          FAST_STATIC_RESULT: ${{ needs.fast-static.result }}
+          FAST_BUILD_RESULT: ${{ needs.fast-build.result }}
+          DOCS_ONLY: ${{ needs.scope.outputs.docsOnly }}
+          LINUX_EXPECTED: ${{ needs.scope.outputs.linux }}
+          LINUX_RESULT: ${{ needs.linux-full.result }}
+          WINDOWS_EXPECTED: ${{ needs.scope.outputs.windows }}
+          WINDOWS_RESULT: ${{ needs.windows.result }}
+          PYTHON_EXPECTED: ${{ needs.scope.outputs.python }}
+          PYTHON_RESULT: ${{ needs.python.result }}
+          NATIVE_EXPECTED: ${{ needs.scope.outputs.native }}
+          NATIVE_RESULT: ${{ needs.native.result }}
+          RELEASE_EXPECTED: ${{ needs.scope.outputs.release }}
+          RELEASE_DSH_RESULT: ${{ needs.release-dsh.result }}
+          RELEASE_VENDOR_RESULT: ${{ needs.release-vendor.result }}
+          WEB_EXPECTED: ${{ needs.scope.outputs.web }}
+          PREVIEW_RESULT: ${{ needs.preview.result }}
+          REAL_API_EXPECTED: ${{ vars.DSH_ENABLE_REAL_API_TESTS }}
+          REAL_API_RESULT: ${{ needs.real-api.result }}
+        run: |
+          set -euo pipefail
+          fail=0
+          require_success() {
+            local label="$1" expected="$2" result="$3"
+            if [[ "$result" == failure || "$result" == cancelled ]]; then
+              echo "::error::$label failed: $result"
+              fail=1
+            elif [[ "$expected" == true && "$result" != success ]]; then
+              echo "::error::$label was selected but did not succeed: $result"
+              fail=1
+            fi
+          }
+          require_success scope true "$SCOPE_RESULT"
+          require_success fast-static true "$FAST_STATIC_RESULT"
+          require_success fast-build "$([[ "$DOCS_ONLY" == true ]] && echo false || echo true)" "$FAST_BUILD_RESULT"
+          require_success linux-full "$LINUX_EXPECTED" "$LINUX_RESULT"
+          require_success windows "$WINDOWS_EXPECTED" "$WINDOWS_RESULT"
+          require_success python "$PYTHON_EXPECTED" "$PYTHON_RESULT"
+          require_success native "$NATIVE_EXPECTED" "$NATIVE_RESULT"
+          require_success release-dsh "$RELEASE_EXPECTED" "$RELEASE_DSH_RESULT"
+          require_success release-vendor "$RELEASE_EXPECTED" "$RELEASE_VENDOR_RESULT"
+          require_success preview "$WEB_EXPECTED" "$PREVIEW_RESULT"
+          require_success real-api "$REAL_API_EXPECTED" "$REAL_API_RESULT"
+          exit "$fail"
+      - name: PR checks passed
+        run: echo "All selected pull-request lanes succeeded."

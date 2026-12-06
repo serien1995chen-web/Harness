@@ -8,9 +8,11 @@
 name: Release (dsh)
 
 on:
-  pull_request:
+  workflow_call:
   push:
-    branches: [master]
+    branches: [main]
+  schedule:
+    - cron: '47 18 * * *'
   workflow_dispatch:
 
 permissions:
