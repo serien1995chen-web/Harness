@@ -44,6 +44,9 @@
       "path": "../../goal/goal"
     },
     {
+      "path": "../../context/knowledge-base/tsconfig.host.json"
+    },
+    {
       "path": "../../schedule/schedule"
     },
     {

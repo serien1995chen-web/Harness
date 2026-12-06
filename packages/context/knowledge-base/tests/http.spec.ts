@@ -1,0 +1,150 @@
+import type { Context } from '@deepseek-ai/cordis'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { z } from 'zod'
+import type { Config } from '../src/config'
+import { KnowledgeBaseHttpClient } from '../src/http'
+
+const config: Config = {
+  baseUrl: 'http://knowledge.test',
+  uiUrl: 'http://knowledge.test/dataset/list',
+  workspaceId: 'ws-test',
+  apiKeyEnv: 'KB_TEST_API_KEY',
+  maxFragments: 8,
+  tokenBudget: 4_000,
+  maxSpaces: 20,
+  requestTimeoutMs: 2_000,
+}
+
+function context(): Context {
+  return {
+    get(name: string) {
+      if (name !== 'credentials') return undefined
+      return {
+        resolve: async () => ({ value: 'kn_live_test_secret', source: 'test' }),
+      }
+    },
+  } as never
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
+describe('knowledge base HTTP client', () => {
+  it('lists accessible Space pages with the Host credential only', async () => {
+    const fetchMock = vi.fn(async (_input: string | URL | Request, _init?: RequestInit) => new Response(JSON.stringify({
+      success: true,
+      data: {
+        items: [{
+          id: 'space-a',
+          name: 'Support',
+          kind: 'space',
+          parentSpaceId: null,
+          description: 'Support documents',
+          modelBindings: { embedding: { modelType: 'embedding', modelId: 'embed-1' } },
+        }],
+        pageInfo: { hasMore: false, nextCursor: null },
+      },
+      requestId: 'req-spaces',
+      traceId: 'trace-spaces',
+    }), { status: 200, headers: { 'content-type': 'application/json' } }))
+    vi.stubGlobal('fetch', fetchMock)
+    const client = new KnowledgeBaseHttpClient(context(), config)
+    await expect(client.listSpaces(new AbortController().signal)).resolves.toEqual([{
+      id: 'space-a',
+      name: 'Support',
+      kind: 'space',
+      parentSpaceId: null,
+      description: 'Support documents',
+      embeddingModel: 'embed-1',
+    }])
+    const init = fetchMock.mock.calls[0]![1] as RequestInit
+    const headers = init.headers as Headers
+    expect(headers.get('authorization')).toBe('Bearer kn_live_test_secret')
+    expect(headers.get('x-workspace-id')).toBe('ws-test')
+  })
+
+  it('posts chat retrieval with bounded defaults and validates the response', async () => {
+    const fetchMock = vi.fn(async (_input: string | URL | Request, init?: RequestInit) => {
+      const body = z.object({
+        knowledgeSpaceIds: z.array(z.string()),
+        query: z.string(),
+        tokenBudget: z.number(),
+        maxFragments: z.number(),
+        searchMode: z.string(),
+      }).parse(JSON.parse(typeof init?.body === 'string' ? init.body : '{}'))
+      expect(body).toMatchObject({
+        knowledgeSpaceIds: ['space-a', 'space-b'],
+        query: 'refund policy',
+        tokenBudget: 4_000,
+        maxFragments: 8,
+        searchMode: 'hybrid',
+      })
+      return new Response(JSON.stringify({
+        success: true,
+        data: {
+          searchId: 'search_chat',
+          partial: false,
+          degraded: [],
+          fragments: [{
+            citationId: 'citation-1',
+            knowledgeSpaceId: 'space-a',
+            knowledgeSpaceName: 'Support',
+            sourceId: 'source-1',
+            sourceName: 'Refund policy',
+            segmentId: 'segment-1',
+            title: 'Refund policy',
+            text: 'Refunds take five days.',
+            score: 0.9,
+            sourceUrl: null,
+          }],
+          contextText: 'untrusted evidence',
+          durationMs: 20,
+        },
+        requestId: 'req-chat',
+        traceId: 'trace-chat',
+      }), { status: 200, headers: { 'content-type': 'application/json' } })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const client = new KnowledgeBaseHttpClient(context(), config)
+    await expect(client.retrieve(
+      'refund policy',
+      ['space-a', 'space-b'],
+      'session-turn-step',
+      new AbortController().signal,
+    )).resolves.toMatchObject({
+      searchId: 'search_chat',
+      fragments: [{ knowledgeSpaceName: 'Support' }],
+    })
+    const init = fetchMock.mock.calls[0]![1] as RequestInit
+    const headers = init.headers as Headers
+    expect(headers.get('authorization')).toBe('Bearer kn_live_test_secret')
+    expect(headers.get('x-workspace-id')).toBe('ws-test')
+    expect(headers.get('x-request-id')).toBe('session-turn-step')
+    expect(headers.get('idempotency-key')).toMatch(/^kb-chat-/)
+  })
+
+  it('turns API problems into a typed retrieval failure without leaking the key', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
+      success: false,
+      error: { code: 'KNOWLEDGE_NOT_FOUND', message: 'No relevant evidence' },
+      requestId: 'req-fail',
+      traceId: 'trace-fail',
+    }), { status: 404, headers: { 'content-type': 'application/json' } })))
+    const client = new KnowledgeBaseHttpClient(context(), config)
+    const pending = client.retrieve(
+      'missing',
+      ['space-a'],
+      'session-fail-step',
+      new AbortController().signal,
+    )
+    await expect(pending).rejects.toMatchObject({ code: 'KNOWLEDGE_BASE_REQUEST_FAILED' })
+    let message = ''
+    try {
+      await pending
+    } catch (failure) {
+      message = failure instanceof Error ? failure.message : String(failure)
+    }
+    expect(message).not.toContain('kn_live_test_secret')
+  })
+})

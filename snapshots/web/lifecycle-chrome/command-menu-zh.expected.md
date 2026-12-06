@@ -4,6 +4,7 @@
   - option "目标 goal 设置或查看长期任务目标"
   - option "计划 plan 进入或退出计划模式"
   - option "反馈 feedback 发送关于当前会话的反馈"
+  - option "知识库 knowledge 为当前会话选择一个或多个知识库"
   - text: 指令
   - option "压缩 compact 压缩以上对话内容"
   - option "权限 permission 切换权限预设（沙箱模式与审批策略）"

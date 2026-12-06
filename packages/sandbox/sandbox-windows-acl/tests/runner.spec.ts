@@ -16,6 +16,7 @@ import { resolvePwshPath } from '@deepseek-ai/dsh-pwsh-local'
 import { AclWriteGrant, tempWriteSid, workspaceWriteSid } from '../src/index.ts'
 
 const isWin32 = process.platform === 'win32'
+const aclTestsDisabled = process.env.DSH_SKIP_WINDOWS_ACL === '1'
 const runnerEntry = fileURLToPath(new URL('../src/runner.ts', import.meta.url))
 
 // Functional probe, not where.exe: spawnSync never throws on a missing
@@ -32,7 +33,7 @@ function runRunner(args: string[], timeoutMs = 30_000) {
   })
 }
 
-describe.skipIf(!isWin32 || !pwshAvailable())('windows-acl runner', () => {
+describe.skipIf(!isWin32 || !pwshAvailable() || aclTestsDisabled)('windows-acl runner', () => {
   let scratchRoot!: string
   let writableDir!: string
   let isolatedTemp!: string

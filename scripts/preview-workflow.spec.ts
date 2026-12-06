@@ -16,16 +16,30 @@ const workflow = yaml.load(readFileSync(resolve(import.meta.dirname, '../.github
 const preview = workflow.jobs.preview
 
 describe('PR preview workflow', () => {
-  it('keeps every PR author on the selected runner', () => {
+  it('builds a selected pull request only from manual dispatch', () => {
     expect(Object.keys(workflow.jobs)).toEqual(['preview'])
     // The required outcome is the build, so the lane runs on four vCPUs; the
     // hosted label stays as the fallback when the Blacksmith pool is not chosen.
     expect(preview['runs-on']).toContain('blacksmith-4vcpu-ubuntu-2404')
     expect(preview['runs-on']).toContain("'ubuntu-24.04'")
     expect(preview['runs-on']).toContain('DSH_CI_FAILOVER_LINUX')
-    expect(workflow.on).toEqual({ pull_request: { types: ['opened', 'synchronize', 'reopened'] } })
+    expect(workflow.on).toEqual({
+      workflow_dispatch: {
+        inputs: {
+          pr_number: {
+            description: 'Pull request number to build and deploy',
+            required: true,
+            type: 'string',
+          },
+        },
+      },
+    })
     expect(workflow.permissions).toEqual({ contents: 'read', 'pull-requests': 'write' })
-    expect(preview.steps.find(step => step.uses === 'actions/checkout@v7.0.1')?.with).toEqual({ 'persist-credentials': false, 'fetch-depth': 2 })
+    expect(preview.steps.find(step => step.uses === 'actions/checkout@v7.0.1')?.with).toEqual({
+      ref: 'refs/pull/${{ inputs.pr_number }}/merge',
+      'persist-credentials': false,
+      'fetch-depth': 2,
+    })
   })
 
   it('fails the check only for build failures and warns about publication', () => {
@@ -59,9 +73,9 @@ describe('PR preview workflow', () => {
     })
   })
 
-  it('retains per-PR deployment, protected image verification, and idempotent URL comments', () => {
+  it('retains selected-PR deployment, protected image verification, and idempotent URL comments', () => {
     expect(workflow.concurrency).toEqual({
-      group: 'build-preview-cloudflare-${{ github.event.pull_request.number }}',
+      group: 'build-preview-cloudflare-${{ inputs.pr_number }}',
       'cancel-in-progress': true,
     })
     expect(workflow.env.CF_PROJECT).toBe('dsh-build-preview')
@@ -70,7 +84,7 @@ describe('PR preview workflow', () => {
     expect(shape.run).toContain('cp apps/web/dist/preview.html apps/web/dist/index.html')
     const deploy = preview.steps.find(step => step.name === 'Upload to Cloudflare Pages')!
     expect(deploy.run).toContain('npx --yes wrangler@4 pages deploy apps/web/dist')
-    expect(deploy.run).toContain('--branch "pr-${{ github.event.pull_request.number }}"')
+    expect(deploy.run).toContain('--branch "pr-${{ inputs.pr_number }}"')
     const verify = preview.steps.find(step => step.name === 'Verify the protected deployment serves the image')!
     expect(verify.run).toContain('/preview/vfs-image.tar.gz')
     expect(verify.run).toContain('"$code" != "200"')

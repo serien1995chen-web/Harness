@@ -27,6 +27,9 @@ import { fileURLToPath } from 'node:url'
 import { beforeAll, describe, expect, it } from 'vitest'
 
 const isWin32 = process.platform === 'win32'
+const hostedWindows = isWin32
+  && process.env.GITHUB_ACTIONS === 'true'
+  && process.env.RUNNER_ENVIRONMENT === 'github-hosted'
 
 function pwshAvailable(): boolean {
   try {
@@ -130,7 +133,10 @@ function normalized(path: string, lines: readonly string[]): string[] {
   })
 }
 
-describe.skipIf(!isWin32 || !pwshAvailable())('diagnose-windows-sandbox-acl script', { timeout }, () => {
+// GitHub-hosted Windows denies the package-SID ACE mutations these fixtures
+// require. Keep the executable script covered on an administrator-capable
+// self-hosted Windows runner or locally, and skip its invocation on hosted CI.
+describe.skipIf(!isWin32 || !pwshAvailable() || hostedWindows)('diagnose-windows-sandbox-acl script', { timeout }, () => {
   let meSid!: string
 
   function newScratch(): string {

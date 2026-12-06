@@ -1,0 +1,195 @@
+name: PR checks
+
+# Pull requests keep one focused verification job. Full platform matrices stay
+# available through workflow_dispatch in their owning workflows.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-checks-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  PRIMARY_NODE_VERSION: '^24.22.3'
+  DSH_TELEMETRY_DISABLED: '1'
+
+jobs:
+  scope:
+    name: classify changes
+    runs-on: ubuntu-24.04
+    outputs:
+      docs: ${{ steps.scope.outputs.docs }}
+      docsOnly: ${{ steps.scope.outputs.docsOnly }}
+      knowledge: ${{ steps.scope.outputs.knowledge }}
+      web: ${{ steps.scope.outputs.web }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: ${{ env.PRIMARY_NODE_VERSION }}
+          package-manager-cache: false
+      - name: Classify pull-request paths
+        id: scope
+        env:
+          BASE_REF: origin/${{ github.base_ref }}
+        run: |
+          set -o pipefail
+          node scripts/ci-pr-scope.ts --base "$BASE_REF" --github-output | tee -a "$GITHUB_OUTPUT"
+
+  verify:
+    name: verify
+    needs: scope
+    if: needs.scope.outputs.docsOnly != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: pnpm/action-setup@v5.0.0
+        with:
+          dest: ${{ runner.temp }}/setup-pnpm-${{ github.run_id }}-${{ github.run_attempt }}
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: ${{ env.PRIMARY_NODE_VERSION }}
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+      - name: Install (immutable)
+        run: pnpm install --frozen-lockfile
+      - name: Typecheck
+        run: pnpm run typecheck
+      - name: Lint
+        run: pnpm run check:ci:lint:contracts-ready
+      - name: Documentation gates
+        if: needs.scope.outputs.docs == 'true'
+        run: pnpm run test:docs
+      - name: Changed test files
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          mapfile -t tests < <(git diff --name-only --diff-filter=AM "$BASE_SHA"...HEAD -- \
+            '*.spec.ts' '*.spec.tsx' '*.test.ts' '*.test.tsx')
+          if (( ${#tests[@]} > 0 )); then
+            pnpm exec vitest run "${tests[@]}"
+          else
+            echo "No changed test files."
+          fi
+      - name: Workflow and integration contracts
+        run: >-
+          pnpm exec vitest run
+          scripts/ci-pr-scope.spec.ts
+          scripts/ci-workflow.spec.ts
+          scripts/preview-workflow.spec.ts
+          scripts/tests/ci-master-platforms.spec.ts
+          scripts/tests/ci-release-selfhosted.spec.ts
+          packages/test-support/client-runtime/tests/assembly-bundle-roster.client.spec.ts
+      - name: Knowledge-base tests
+        if: needs.scope.outputs.knowledge == 'true'
+        run: >-
+          pnpm exec vitest run
+          packages/context/knowledge-base/tests
+          packages/client/ui-knowledge-base/tests
+          packages/client/ui-commands/tests/service.client.spec.ts
+      - name: Build changed knowledge packages
+        if: needs.scope.outputs.knowledge == 'true'
+        run: >-
+          pnpm
+          --filter @deepseek-ai/dsh-knowledge-base
+          --filter @deepseek-ai/dsh-client-ui-knowledge-base
+          run bundle
+
+  browser:
+    name: focused browser
+    needs: scope
+    if: needs.scope.outputs.web == 'true' && needs.scope.outputs.docsOnly != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v5.0.0
+        with:
+          dest: ${{ runner.temp }}/setup-pnpm-${{ github.run_id }}-${{ github.run_attempt }}
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: ${{ env.PRIMARY_NODE_VERSION }}
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+      - name: Install (immutable)
+        run: pnpm install --frozen-lockfile
+      - name: Build web artifacts
+        run: pnpm run build:artifacts
+      - name: Install focused browser
+        run: pnpm --filter @deepseek-ai/dsh-web-frontend exec playwright install --with-deps chromium
+      - name: Knowledge-base browser tests
+        run: >-
+          pnpm exec vitest run --config vitest.web.config.ts
+          apps/web/tests/knowledge-base.e2e.ts
+          apps/web/tests/client-plugin-live.e2e.ts
+
+  docs:
+    name: docs
+    needs: scope
+    if: needs.scope.outputs.docsOnly == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v5.0.0
+        with:
+          dest: ${{ runner.temp }}/setup-pnpm-${{ github.run_id }}-${{ github.run_attempt }}
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: ${{ env.PRIMARY_NODE_VERSION }}
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+      - name: Install (immutable)
+        run: pnpm install --frozen-lockfile
+      - name: Documentation gates
+        run: pnpm run test:docs
+
+  pr-checks-passed:
+    name: PR checks passed
+    needs: [scope, verify, browser, docs]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require the core PR checks
+        env:
+          SCOPE_RESULT: ${{ needs.scope.result }}
+          VERIFY_RESULT: ${{ needs.verify.result }}
+          BROWSER_EXPECTED: ${{ needs.scope.outputs.web }}
+          BROWSER_RESULT: ${{ needs.browser.result }}
+          DOCS_ONLY: ${{ needs.scope.outputs.docsOnly }}
+          DOCS_RESULT: ${{ needs.docs.result }}
+        run: |
+          set -euo pipefail
+          fail=0
+          require_success() {
+            local label="$1" expected="$2" result="$3"
+            if [[ "$result" == failure || "$result" == cancelled ]]; then
+              echo "::error::$label failed: $result"
+              fail=1
+            elif [[ "$expected" == true && "$result" != success ]]; then
+              echo "::error::$label was selected but did not succeed: $result"
+              fail=1
+            fi
+          }
+          require_success scope true "$SCOPE_RESULT"
+          require_success verify "$([[ "$DOCS_ONLY" == true ]] && echo false || echo true)" "$VERIFY_RESULT"
+          require_success browser "$BROWSER_EXPECTED" "$BROWSER_RESULT"
+          require_success docs "$DOCS_ONLY" "$DOCS_RESULT"
+          exit "$fail"
+      - name: PR checks passed
+        run: echo "All core pull-request checks succeeded."
