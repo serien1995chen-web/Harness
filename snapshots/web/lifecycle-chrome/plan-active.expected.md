@@ -5,6 +5,8 @@
   - button "Plugins"
   - button "Automation tasks"
   - button "Unpin Automation tasks from sidebar"
+  - button "Knowledge"
+  - button "Unpin Knowledge from sidebar"
   - button "More"
 - text: Workspaces
 - button "Search sessions"

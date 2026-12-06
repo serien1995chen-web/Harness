@@ -867,8 +867,16 @@ jobs:
     name: node 24 / web snapshots ${{ matrix.shard }}/2
     env:
       # Shared hosts expose host CPUs, not an isolated allocation.
-      DSH_GATE_CONCURRENCY: ${{ vars.DSH_CI_FAILOVER_LINUX == 'selfhosted' && github.event.pull_request.user.login != 'dependabot[bot]' && '10' || '' }}
-      DSH_WEB_SNAPSHOT_WORKERS: ${{ vars.DSH_CI_FAILOVER_LINUX == 'selfhosted' && github.event.pull_request.user.login != 'dependabot[bot]' && '6' || '' }}
+      DSH_GATE_CONCURRENCY: >-
+        ${{ vars.DSH_CI_FAILOVER_LINUX == 'blacksmith' && '10'
+            || vars.DSH_CI_FAILOVER_LINUX == 'selfhosted'
+            && github.event.pull_request.user.login != 'dependabot[bot]' && '10'
+            || '1' }}
+      DSH_WEB_SNAPSHOT_WORKERS: >-
+        ${{ vars.DSH_CI_FAILOVER_LINUX == 'blacksmith' && '6'
+            || vars.DSH_CI_FAILOVER_LINUX == 'selfhosted'
+            && github.event.pull_request.user.login != 'dependabot[bot]' && '6'
+            || '1' }}
       DSH_WEB_SNAPSHOT_SHARD: ${{ matrix.shard }}/2
       # Every shard reads these shares. Each shard runs alone on its
       # machine; the last shard also runs the ~40s of serial files first.

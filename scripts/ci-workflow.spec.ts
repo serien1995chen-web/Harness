@@ -234,6 +234,20 @@ describe('CI workflow', () => {
     const job = workflowJob(loadWorkflow('.github/workflows/ci.yml'), 'node-24-web-snapshot')
     expect(job.name).toBe('node 24 / web snapshots ${{ matrix.shard }}/2')
     expect(job.env).toMatchObject({ DSH_WEB_SNAPSHOT_SHARD: '${{ matrix.shard }}/2', DSH_WEB_SNAPSHOT_SHARD_SHARES: '0.54,0.46' })
+    if (!isRecord(job.env)) throw new TypeError('node-24-web-snapshot must define its gate environment')
+    const evaluate = (value: unknown, vars: Record<string, string>): unknown => {
+      if (typeof value !== 'string') throw new TypeError('web snapshot limit must be an expression')
+      return runInNewContext(value.trim().slice(3, -2), {
+        vars,
+        github: { event: { pull_request: { user: { login: 'maintainer' } } } },
+      }, { timeout: 1000 })
+    }
+    for (const name of ['DSH_GATE_CONCURRENCY', 'DSH_WEB_SNAPSHOT_WORKERS']) {
+      expect(evaluate(job.env[name], {}), `${name} hosted default`).toBe('1')
+      expect(evaluate(job.env[name], { DSH_CI_FAILOVER_LINUX: 'blacksmith' }), `${name} blacksmith`).toBe(
+        name === 'DSH_GATE_CONCURRENCY' ? '10' : '6',
+      )
+    }
   })
 
   it('serializes consumers expected-output work on hosted runners', () => {
