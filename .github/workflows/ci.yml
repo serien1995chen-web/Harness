@@ -20,7 +20,7 @@ env:
 # queue a second full run behind a stale one (paid enterprise runners
 # would otherwise stack with no auto-cancellation).
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ci-linux-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:

@@ -27,7 +27,7 @@ env:
 
 # Cancel a superseded pull-request run on a new push, as in ci.yml.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ci-python-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:

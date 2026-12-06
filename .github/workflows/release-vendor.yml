@@ -21,7 +21,7 @@ permissions:
 
 concurrency:
   # Pack runs per ref so concurrent pull requests never displace each other.
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: release-vendor-${{ github.ref }}
   cancel-in-progress: true
 
 env:

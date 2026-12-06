@@ -42,7 +42,7 @@ on:
 # Keep only the newest validation in each workflow/ref, including master
 # pushes, nightly runs, and manual dispatches.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: e2e-live-${{ github.ref }}
   cancel-in-progress: true
 
 # Least privilege: this job only reads the repo to run tests.

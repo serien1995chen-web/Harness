@@ -394,11 +394,17 @@ describe('CI workflow', () => {
     expect(steps[preparation]).not.toHaveProperty('continue-on-error', true)
   })
 
-  it.each(['ci.yml', 'ci-master.yml', 'e2e.yml', 'release.yml', 'release-vendor.yml'])(
-    '%s cancels superseded validation runs without crossing workflow or ref boundaries', (name) => {
+  it.each([
+    ['ci.yml', 'ci-linux-${{ github.ref }}'],
+    ['ci-master.yml', '${{ github.workflow }}-${{ github.ref }}'],
+    ['e2e.yml', 'e2e-live-${{ github.ref }}'],
+    ['release.yml', 'release-dsh-${{ github.ref }}'],
+    ['release-vendor.yml', 'release-vendor-${{ github.ref }}'],
+  ])(
+    '%s cancels superseded validation runs without crossing workflow or ref boundaries', (name, group) => {
       const workflow = loadWorkflow('.github/workflows/' + name)
       expect(workflow.concurrency).toEqual({
-        group: '${{ github.workflow }}-${{ github.ref }}',
+        group,
         'cancel-in-progress': true,
       })
     },
@@ -1102,7 +1108,10 @@ describe('CI workflow', () => {
       group: '${{ github.workflow }}-${{ github.ref }}',
       'cancel-in-progress': true,
     })
-    expect(prWorkflow.concurrency).toEqual(workflow.concurrency)
+    expect(prWorkflow.concurrency).toEqual({
+      group: 'ci-linux-${{ github.ref }}',
+      'cancel-in-progress': true,
+    })
 
     // Post-merge suites run from main pushes or schedules. Pull-request jobs
     // are selected through ci-pr.yml instead of triggering these full matrices.
@@ -1114,14 +1123,20 @@ describe('CI workflow', () => {
     const windowsWorkflow = loadWorkflow('.github/workflows/ci-windows.yml')
     if (!isRecord(windowsWorkflow.on)) throw new TypeError('CI Windows workflow must define on')
     expect(Object.keys(windowsWorkflow.on).sort()).toEqual(['push', 'schedule', 'workflow_call', 'workflow_dispatch'])
-    expect(windowsWorkflow.concurrency).toEqual(workflow.concurrency)
+    expect(windowsWorkflow.concurrency).toEqual({
+      group: 'ci-windows-${{ github.ref }}',
+      'cancel-in-progress': true,
+    })
     // Duplicated env must not drift: a Node bump on one lane only would run
     // Linux and Windows against different versions.
     expect(windowsWorkflow.env).toEqual(prWorkflow.env)
     const pythonWorkflow = loadWorkflow('.github/workflows/ci-python.yml')
     if (!isRecord(pythonWorkflow.on)) throw new TypeError('CI Python workflow must define on')
     expect(Object.keys(pythonWorkflow.on).sort()).toEqual(['push', 'schedule', 'workflow_call', 'workflow_dispatch'])
-    expect(pythonWorkflow.concurrency).toEqual(workflow.concurrency)
+    expect(pythonWorkflow.concurrency).toEqual({
+      group: 'ci-python-${{ github.ref }}',
+      'cancel-in-progress': true,
+    })
     expect(pythonWorkflow.env).toEqual(prWorkflow.env)
 
     // Drills share the parent run’s supersession policy.
