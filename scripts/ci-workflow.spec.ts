@@ -236,6 +236,23 @@ describe('CI workflow', () => {
     expect(job.env).toMatchObject({ DSH_WEB_SNAPSHOT_SHARD: '${{ matrix.shard }}/2', DSH_WEB_SNAPSHOT_SHARD_SHARES: '0.54,0.46' })
   })
 
+  it('serializes consumers expected-output work on hosted runners', () => {
+    const job = workflowJob(loadWorkflow('.github/workflows/ci.yml'), 'node-24-consumers')
+    if (!isRecord(job.env)) throw new TypeError('node-24-consumers must define its gate environment')
+    const evaluate = (value: unknown, vars: Record<string, string>): unknown => {
+      if (typeof value !== 'string') throw new TypeError('consumers limit must be an expression')
+      return runInNewContext(value.trim().slice(3, -2), {
+        vars,
+        github: { event: { pull_request: { user: { login: 'maintainer' } } } },
+      }, { timeout: 1000 })
+    }
+    for (const name of ['DSH_GATE_CONCURRENCY', 'DSH_EXPECTED_MAX_WORKERS', 'DSH_SNAPSHOT_MAX_CONCURRENCY']) {
+      expect(evaluate(job.env[name], {}), `${name} hosted default`).toBe('1')
+    }
+    expect(evaluate(job.env.DSH_EXPECTED_MAX_WORKERS, { DSH_CI_FAILOVER_LINUX: 'blacksmith' })).toBe('5')
+    expect(evaluate(job.env.DSH_SNAPSHOT_MAX_CONCURRENCY, { DSH_CI_FAILOVER_LINUX: 'selfhosted' })).toBe('12')
+  })
+
   it('builds the Linux Office runtime beside the consumer gates and fails on its status', () => {
     const job = workflowJob(loadWorkflow('.github/workflows/ci.yml'), 'node-24-consumers')
     if (!Array.isArray(job.steps)) throw new TypeError('node-24-consumers must define steps')

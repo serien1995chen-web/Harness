@@ -711,9 +711,24 @@ jobs:
           || 'ubuntu-24.04' }}
     name: node 24 / snapshots and artifacts
     env:
-      # Shared hosts expose host CPUs, not an isolated allocation.
-      DSH_GATE_CONCURRENCY: ${{ vars.DSH_CI_FAILOVER_LINUX == 'selfhosted' && github.event.pull_request.user.login != 'dependabot[bot]' && '10' || '' }}
-      DSH_SNAPSHOT_MAX_CONCURRENCY: ${{ vars.DSH_CI_FAILOVER_LINUX == 'selfhosted' && github.event.pull_request.user.login != 'dependabot[bot]' && '12' || '' }}
+      # Expected-output scenarios and their child processes contend for CPU.
+      # Hosted four-vCPU runners therefore run them serially; larger explicit
+      # pools retain their original throughput.
+      DSH_GATE_CONCURRENCY: >-
+        ${{ vars.DSH_CI_FAILOVER_LINUX == 'blacksmith' && '10'
+            || vars.DSH_CI_FAILOVER_LINUX == 'selfhosted'
+            && github.event.pull_request.user.login != 'dependabot[bot]' && '10'
+            || '1' }}
+      DSH_EXPECTED_MAX_WORKERS: >-
+        ${{ vars.DSH_CI_FAILOVER_LINUX == 'blacksmith' && '5'
+            || vars.DSH_CI_FAILOVER_LINUX == 'selfhosted'
+            && github.event.pull_request.user.login != 'dependabot[bot]' && '5'
+            || '1' }}
+      DSH_SNAPSHOT_MAX_CONCURRENCY: >-
+        ${{ vars.DSH_CI_FAILOVER_LINUX == 'blacksmith' && '5'
+            || vars.DSH_CI_FAILOVER_LINUX == 'selfhosted'
+            && github.event.pull_request.user.login != 'dependabot[bot]' && '12'
+            || '1' }}
       DSH_NODE_COMPAT_SKIP_TYPECHECK: '1'
       # A failing gate aborts its running siblings.
       DSH_GATE_FAIL_FAST: '1'
