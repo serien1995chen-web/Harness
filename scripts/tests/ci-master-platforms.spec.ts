@@ -1,4 +1,4 @@
-/** Scheduling policy for post-merge native runtime carriers and Wine. */
+/** Declarative scheduling policy for manual native runtime carriers and Wine. */
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { runInNewContext } from 'node:vm'
@@ -7,7 +7,6 @@ import { describe, expect, it } from 'vitest'
 import { gatesForMode } from '../run-gates.ts'
 
 const root = resolve(import.meta.dirname, '../..')
-const masterPush = "github.event_name == 'push' && github.ref == 'refs/heads/master'"
 const runtimeBuilder = './.github/workflows/build-exe-for-python-sdk.yml'
 
 interface Job {
@@ -51,7 +50,7 @@ function evaluateCondition(expression: string, cancelled: boolean, results: stri
 
 const verdicts = [['ci.yml', 'all-checks-passed'], ['ci-windows.yml', 'windows-checks-passed'], ['ci-python.yml', 'python-checks-passed']] as const
 
-describe('master-only platform scheduling', () => {
+describe('manual platform scheduling', () => {
   it.each(verdicts.flatMap(([file, job]) => ['success', 'failure', 'skipped', 'cancelled'].map(result => [file, job, result] as const)))(
     '%s %s reports %s dependencies in active runs but never starts a cancelled-run verdict', (file, job, result) => {
       const aggregate = workflow(file).jobs[job]!
@@ -62,7 +61,7 @@ describe('master-only platform scheduling', () => {
       expect(condition).toContain('!cancelled()')
       expect(evaluateCondition(condition, false, results)).toBe(true)
       expect(evaluateCondition(condition, true, results)).toBe(false)
-      expect(evaluateCondition(condition, false, results, 'push')).toBe(false)
+      expect(evaluateCondition(condition, false, results, 'workflow_dispatch')).toBe(true)
       const failureStep = aggregate.steps!.find(step => step.name === 'Fail if any needed job did not succeed')!
       expect(evaluateCondition(failureStep.if!, false, results)).toBe(result !== 'success')
       expect(failureStep.run).toContain('exit 1')
@@ -74,21 +73,20 @@ describe('master-only platform scheduling', () => {
     expect(evaluateCondition(workflow('ci.yml').jobs['all-checks-passed']!.if as string, true, ['success'])).toBe(false)
   })
 
-  it('keeps the required Python PR verdict and its two x64 targets in CI Python', () => {
-    const pr = workflow('ci-python.yml')
-    expect(Object.keys(pr.on)).toEqual(['pull_request'])
-    expect(pr.jobs['python-runtime']).toMatchObject({
-      if: "github.event_name == 'pull_request'",
+  it('keeps the manual Python verdict and its two x64 targets in CI Python', () => {
+    const manual = workflow('ci-python.yml')
+    expect(Object.keys(manual.on)).toEqual(['workflow_dispatch'])
+    expect(manual.jobs['python-runtime']).toMatchObject({
       uses: runtimeBuilder,
       with: { ci: true, targets: 'node24-linux-x64,node24-win-x64' },
     })
-    expect(pr.jobs.windows).toBeUndefined()
-    expect(JSON.stringify(pr.jobs)).not.toMatch(/wine-windows-gates|check:windows-wine/)
-    const aggregate = pr.jobs['python-checks-passed']!
+    expect(manual.jobs.windows).toBeUndefined()
+    expect(JSON.stringify(manual.jobs)).not.toMatch(/wine-windows-gates|check:windows-wine/)
+    const aggregate = manual.jobs['python-checks-passed']!
     expect(aggregate.needs).toContain('python-runtime')
     expect(aggregate.needs).not.toContain('windows')
-    expect(aggregate.needs!.every(id => id in pr.jobs)).toBe(true)
-    expect(aggregate.if).toBe("${{ !cancelled() && github.event_name == 'pull_request' }}")
+    expect(aggregate.needs!.every(id => id in manual.jobs)).toBe(true)
+    expect(aggregate.if).toBe('${{ !cancelled() }}')
     expect(aggregate.steps).toContainEqual(expect.objectContaining({
       if: "contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped')",
     }))
@@ -97,13 +95,12 @@ describe('master-only platform scheduling', () => {
     }
   })
 
-  it('runs all three deferred carriers on master pushes with fail-loud API credentials', () => {
+  it('keeps deferred carriers declarative with fail-loud API credentials', () => {
     const master = workflow('ci-master.yml')
-    expect(master.on.push).toEqual({ branches: ['master'] })
-    expect(Object.keys(master.on).sort()).toEqual(['push', 'workflow_dispatch'])
+    expect(Object.keys(master.on).sort()).toEqual(['workflow_dispatch'])
     const runtime = master.jobs['python-runtime']!
     expect(runtime).toMatchObject({
-      if: masterPush,
+      if: "github.event_name == 'push' && github.ref == 'refs/heads/main'",
       uses: runtimeBuilder,
       with: { ci: true, targets: 'node24-linux-arm64,node24-macos-arm64,node24-macos-x64' },
       secrets: { DEEPSEEK_API_KEY_EXTERNAL: '${{ secrets.DEEPSEEK_API_KEY_EXTERNAL }}' },
@@ -123,11 +120,11 @@ describe('master-only platform scheduling', () => {
     expect(preflight.run).toContain('exit 1')
   })
 
-  it('runs Wine once on hosted master CI and seeds its own apt cache', () => {
+  it('runs Wine once from an explicit manual request and seeds its own apt cache', () => {
     const master = workflow('ci-master.yml')
     const wine = master.jobs.windows!
     expect(wine).toMatchObject({
-      if: "(github.event_name == 'push' && github.ref == 'refs/heads/master') || (github.event_name == 'workflow_dispatch' && inputs.suite == 'wine')",
+      if: "(github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.suite == 'wine')",
       'runs-on': 'ubuntu-latest',
     })
     expect(wine.needs).toBeUndefined()

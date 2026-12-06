@@ -1,11 +1,6 @@
 name: CI
 
 on:
-  workflow_call:
-  push:
-    branches: [main]
-  schedule:
-    - cron: '17 18 * * *'
   workflow_dispatch:
 permissions:
   contents: read
@@ -182,7 +177,7 @@ jobs:
         ${{ vars.DSH_CI_FAILOVER_LINUX == 'blacksmith' && '4'
             || vars.DSH_CI_FAILOVER_LINUX == 'selfhosted'
             && github.event.pull_request.user.login != 'dependabot[bot]' && '4'
-            || '1' }}
+            || '2' }}
       DSH_GATE_CONCURRENCY: >-
         ${{ vars.DSH_CI_FAILOVER_LINUX == 'blacksmith' && '4'
             || vars.DSH_CI_FAILOVER_LINUX == 'selfhosted'

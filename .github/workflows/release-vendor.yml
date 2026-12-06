@@ -2,18 +2,13 @@
 # vendor/, each on its own version line. This sequence releases independently of
 # dsh and of the native packages.
 #
-# Pack runs without credentials on every pull request and master push.
+# Pack runs without credentials on explicit manual dispatch.
 # Publication is a manual workflow_dispatch of release-vendor-publish.yml from a
 # vendor-* tag; a vendor release can carry several versions, so each package has
 # its own tag.
 name: Release (vendor)
 
 on:
-  workflow_call:
-  push:
-    branches: [main]
-  schedule:
-    - cron: '57 18 * * *'
   workflow_dispatch:
 
 permissions:

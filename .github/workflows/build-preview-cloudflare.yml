@@ -1,21 +1,24 @@
 name: Build PR preview
 
-# Every push to a pull request publishes that pull request's preview to
-# Cloudflare Pages under its own branch alias, behind Cloudflare Access. The
-# upload carries build products plus the snapshot diff page, which embeds
-# committed `snapshots/` diff text: the workflow never grants the deployment
-# platform access to this repository's sources. This lane also owns the
-# aggregate test and script type checks that the required Linux consumers no
-# longer repeat on every pull request.
+# A manual dispatch for a selected pull request publishes that preview to
+# Cloudflare Pages under the pull request's branch alias, behind Cloudflare
+# Access. The upload carries build products plus the snapshot diff page, which
+# embeds committed `snapshots/` diff text: the workflow never grants the
+# deployment platform access to this repository's sources.
 
 on:
-  workflow_call:
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: Pull request number to build and deploy
+        required: true
+        type: string
 
 # Within one pull request the newest build wins. Across pull requests there is
 # nothing to serialize: each uploads to its own branch alias, so two deployments
 # never contend for the same URL.
 concurrency:
-  group: build-preview-cloudflare-${{ github.event.pull_request.number }}
+  group: build-preview-cloudflare-${{ inputs.pr_number }}
   cancel-in-progress: true
 
 permissions:
@@ -47,6 +50,7 @@ jobs:
       # parent, the base branch tip, for the snapshot diff page.
       - uses: actions/checkout@v7.0.1
         with:
+          ref: refs/pull/${{ inputs.pr_number }}/merge
           persist-credentials: false
           fetch-depth: 2
 
@@ -89,7 +93,7 @@ jobs:
 
       - name: Build the preview page and pack the VFS image
         env:
-          DSH_CLIENT_TITLE: DSH preview pr-${{ github.event.pull_request.number }}
+          DSH_CLIENT_TITLE: DSH preview pr-${{ inputs.pr_number }}
         run: pnpm --filter @deepseek-ai/dsh-web-frontend run build:preview
 
       # Sourcemaps carry complete sources and stay off the deployment platform.
@@ -122,7 +126,7 @@ jobs:
         run: |
           npx --yes wrangler@4 pages deploy apps/web/dist \
             --project-name "$CF_PROJECT" \
-            --branch "pr-${{ github.event.pull_request.number }}" \
+            --branch "pr-${{ inputs.pr_number }}" \
             --commit-dirty=true
 
       # The image is what a worker boot fails on first and least visibly, so the
@@ -146,7 +150,7 @@ jobs:
           CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
           CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
         run: |
-          url="https://pr-${{ github.event.pull_request.number }}.${CF_PROJECT}.pages.dev"
+          url="https://pr-${{ inputs.pr_number }}.${CF_PROJECT}.pages.dev"
           image="$url/preview/vfs-image.tar.gz"
           code=000
           for attempt in 1 2 3 4 5; do
@@ -186,7 +190,7 @@ jobs:
         continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PR: ${{ github.event.pull_request.number }}
+          PR: ${{ inputs.pr_number }}
           SNAPSHOT_DIFF: ${{ steps.snapshot-diff.outcome }}
         run: |
           marker='<!-- dsh-preview-url -->'

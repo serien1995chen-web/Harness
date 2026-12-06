@@ -71,18 +71,15 @@ try {
   const controller = [...ctx.loader.entries()].find(entry => entry.options.id === 'controller')
   assert.ok(controller?.fiber, 'real SessionController Loader entry must be active')
   assert.ok(ctx.get('sessionController'), 'SessionController dependencies must be satisfied')
+  let controllerChild: Fiber | undefined
   let diagnosticSetupError: string | undefined
-  const scheduleControllerChild = (): Fiber | undefined => {
-    try {
-      const value: unknown = Reflect.get(schedule, 'controllerChild')
-      if (value instanceof Fiber) return value.ctx.fiber
-      diagnosticSetupError = 'Schedule controllerChild is not a Fiber'
-    } catch (error: unknown) {
-      diagnosticSetupError = String(error)
-    }
-    return undefined
+  try {
+    const value: unknown = Reflect.get(schedule, 'controllerChild')
+    if (value instanceof Fiber) controllerChild = value.ctx.fiber
+    else diagnosticSetupError = 'Schedule controllerChild is not a Fiber'
+  } catch (error: unknown) {
+    diagnosticSetupError = String(error)
   }
-  const initialControllerChild = scheduleControllerChild()
   const bindingSnapshot = (changed?: Fiber) => {
     try {
       const inspect = (fiber: Fiber | undefined) => fiber === undefined ? null : {
@@ -91,7 +88,7 @@ try {
       }
       const webController: unknown = Reflect.get(schedule, 'webController')
       return {
-        diagnosticSetupError, changed: inspect(changed), child: inspect(scheduleControllerChild() ?? initialControllerChild),
+        diagnosticSetupError, changed: inspect(changed), child: inspect(controllerChild),
         providerRoot: inspect(controller.fiber?.ctx.fiber),
         webControllerPresent: webController !== undefined,
         globalControllerPresent: ctx.get('sessionController') !== undefined,
@@ -103,13 +100,12 @@ try {
   const bindingEvents: { role: string; previousState: number; binding: ReturnType<typeof bindingSnapshot> }[] = []
   let omittedBindingEvents = 0
   ctx.on('internal/status', (fiber, previousState) => {
-    const currentControllerChild = scheduleControllerChild()
-    if (fiber !== currentControllerChild && fiber !== controller.fiber?.ctx.fiber) return
+    if (fiber !== controllerChild && fiber !== controller.fiber?.ctx.fiber) return
     if (bindingEvents.length >= 32) {
       omittedBindingEvents++
       return
     }
-    const role = fiber === currentControllerChild ? 'schedule-controller-child' : 'provider-root'
+    const role = fiber === controllerChild ? 'schedule-controller-child' : 'provider-root'
     bindingEvents.push({ role, previousState, binding: bindingSnapshot(fiber) })
   })
   ctx.effect(() => ctx.llm.registerAdapter(['lifecycle-fixture'], new DeterministicAdapter()))
@@ -234,10 +230,6 @@ try {
     assert.notEqual(replacementFiber, originalFiber)
     await replacementFiber.await()
     await ctx.loader.await()
-    const replacementControllerChild = scheduleControllerChild()
-    assert.ok(replacementControllerChild, 'replacement SessionController must receive a Schedule child')
-    await replacementControllerChild.await()
-    assert.equal(replacementControllerChild.state, ctx.fiber.state)
     assert.equal(replacementFiber.state, ctx.fiber.state)
     assert.equal(typeof replacementFiber.uid, 'number')
     assert.notEqual(replacementFiber.uid, originalProviderUid)

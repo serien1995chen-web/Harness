@@ -15,43 +15,56 @@ const runnerPrivatePnpmDestination = /^\$\{\{ runner\.temp \}\}\/setup-pnpm-\$\{
 const nativeWindowsPnpmDestination = '${{ runner.temp }}/setup-pnpm-js-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}'
 
 describe('CI workflow', () => {
-  it('uses one path-selected PR verdict and full matrices only after merge', () => {
+  it('uses one focused PR verdict and keeps full matrices behind manual dispatch', () => {
     const gate = loadWorkflow('.github/workflows/ci-pr.yml')
     expect(Object.keys(gate.on as Record<string, unknown>)).toEqual(['pull_request'])
     expect(Object.keys(gate.jobs as Record<string, unknown>)).toEqual([
       'scope',
-      'fast-static',
-      'fast-build',
-      'linux-full',
-      'windows',
-      'python',
-      'native',
-      'release-dsh',
-      'release-vendor',
-      'preview',
-      'real-api',
+      'verify',
+      'browser',
+      'docs',
       'pr-checks-passed',
     ])
     expect(workflowJob(gate, 'pr-checks-passed').name).toBe('PR checks passed')
-    for (const [jobName, lane] of [
-      ['linux-full', 'linux'],
-      ['windows', 'windows'],
-      ['python', 'python'],
-      ['native', 'native'],
-      ['release-dsh', 'release'],
-      ['release-vendor', 'release'],
-      ['preview', 'web'],
-    ] as const) {
-      expect(String(workflowJob(gate, jobName).if)).toContain(`needs.scope.outputs.${lane} == 'true'`)
+    if (!isRecord(gate.jobs)) throw new TypeError('PR workflow must define jobs')
+    for (const job of Object.values(gate.jobs)) {
+      if (!isRecord(job)) throw new TypeError('PR jobs must be records')
+      expect(job).not.toHaveProperty('uses')
     }
-    for (const file of ['ci.yml', 'ci-windows.yml', 'ci-python.yml']) {
+    const verify = workflowJob(gate, 'verify')
+    if (!Array.isArray(verify.steps)) throw new TypeError('verify must define steps')
+    const verifyCommands = verify.steps.filter(isRecord).flatMap(step =>
+      typeof step.run === 'string' ? [step.run] : [])
+    expect(verifyCommands).toContain('pnpm run typecheck')
+    expect(verifyCommands).toContain('pnpm run check:ci:lint:contracts-ready')
+    expect(verifyCommands).toContain('pnpm run test:docs')
+    expect(verifyCommands.join('\n')).toContain('git diff --name-only --diff-filter=AM "$BASE_SHA"...HEAD')
+    expect(verifyCommands).not.toContain('pnpm run build:artifacts')
+    expect(workflowJob(gate, 'browser').if).toContain("needs.scope.outputs.web == 'true'")
+    expect(workflowJob(gate, 'docs').if).toContain("needs.scope.outputs.docsOnly == 'true'")
+    for (const file of [
+      'ci.yml',
+      'ci-windows.yml',
+      'ci-python.yml',
+      'node-addon-system.yml',
+      'release.yml',
+      'release-vendor.yml',
+      'e2e.yml',
+      'ci-master.yml',
+      'build-preview-cloudflare.yml',
+    ]) {
       const workflow = loadWorkflow('.github/workflows/' + file)
       expect(Object.keys(workflow.on as Record<string, unknown>).sort())
-        .toEqual(['push', 'schedule', 'workflow_call', 'workflow_dispatch'])
+        .toEqual(['workflow_dispatch'])
     }
+    const windowsManual = workflowEvent(loadWorkflow('.github/workflows/ci-windows.yml'), 'workflow_dispatch')
+    expect(windowsManual.inputs).toMatchObject({
+      coverage: { default: false, type: 'boolean' },
+      acl: { default: false, type: 'boolean' },
+    })
     const regression = loadWorkflow('.github/workflows/ci-regression.yml')
     expect(workflowJob(regression, 'report').if).toContain("github.event.workflow_run.conclusion == 'failure'")
-    expect(workflowJob(regression, 'report').if).toContain("github.event.workflow_run.event == 'schedule'")
+    expect(workflowJob(regression, 'report').if).toContain("github.event.workflow_run.event != 'pull_request'")
   })
 
   it('keeps real API execution behind the repository variable', () => {
@@ -106,6 +119,8 @@ describe('CI workflow', () => {
     const coverage = workflowJob(ci, 'node-24-coverage')
     expect(coverage.strategy).toEqual({ 'fail-fast': false, matrix: { shard: [1, 2] } })
     expect(coverage.name).toBe('node 24 / coverage ${{ matrix.shard }}/2')
+    if (!isRecord(coverage.env)) throw new TypeError('coverage lane must define env')
+    expect(String(coverage.env.DSH_COVERAGE_PARTITIONS)).toContain("|| '2'")
     const coverageLanes = isRecord(coverage.strategy) && isRecord(coverage.strategy.matrix)
       && Array.isArray(coverage.strategy.matrix.shard) ? coverage.strategy.matrix.shard.length : 0
     expect(coverageLanes).toBe(2)
@@ -630,7 +645,8 @@ describe('CI workflow', () => {
       const cores = jobName === 'windows-native-tests' ? 2 : 16
       expect(evaluateRunsOn(job['runs-on'], { vars: { DSH_CI_FAILOVER_WINDOWS: 'blacksmith' } }))
         .toBe(`blacksmith-${cores}vcpu-windows-2025`)
-      expect(job.if).toBeUndefined()
+      if (jobName === 'windows-coverage') expect(job.if).toBe('inputs.coverage')
+      else expect(job.if).toBeUndefined()
     }
 
     // windows-build runs the blocking build/site pair.
@@ -671,6 +687,7 @@ describe('CI workflow', () => {
     }
 
     expect(windowsCoverage.name).toBe('windows node 24 / coverage')
+    expect(windowsCoverage.if).toBe('inputs.coverage')
     expect(windowsCoverage.env).toMatchObject({ DSH_COVERAGE_PARTITIONS: "${{ vars.DSH_CI_FAILOVER_WINDOWS == 'selfhosted' && github.event.pull_request.user.login != 'dependabot[bot]' && '4' || '' }}" })
     const coverageSteps = windowsCoverage.steps as unknown[]
     const coverageCommands = coverageSteps.filter((step): step is Record<string, unknown> & { run: string } => (
@@ -1094,7 +1111,7 @@ describe('CI workflow', () => {
     expect(enabled).toEqual(['windows'])
   })
 
-  it('cancels superseded master runs without changing the post-merge job inventory', () => {
+  it('cancels superseded manual runs without changing the full-suite job inventory', () => {
     const workflow = loadWorkflow('.github/workflows/ci-master.yml')
     const prWorkflow = loadWorkflow('.github/workflows/ci.yml')
     if (!isRecord(workflow.jobs) || !isRecord(workflow.concurrency)) {
@@ -1113,16 +1130,15 @@ describe('CI workflow', () => {
       'cancel-in-progress': true,
     })
 
-    // Post-merge suites run from main pushes or schedules. Pull-request jobs
-    // are selected through ci-pr.yml instead of triggering these full matrices.
+    // Full suites are manual. Pull requests use the focused ci-pr.yml gate.
     if (!isRecord(workflow.on) || !isRecord(prWorkflow.on)) {
       throw new TypeError('both CI workflows must define on')
     }
-    expect(Object.keys(workflow.on).sort()).toEqual(['push', 'workflow_dispatch'])
-    expect(Object.keys(prWorkflow.on).sort()).toEqual(['push', 'schedule', 'workflow_call', 'workflow_dispatch'])
+    expect(Object.keys(workflow.on).sort()).toEqual(['workflow_dispatch'])
+    expect(Object.keys(prWorkflow.on).sort()).toEqual(['workflow_dispatch'])
     const windowsWorkflow = loadWorkflow('.github/workflows/ci-windows.yml')
     if (!isRecord(windowsWorkflow.on)) throw new TypeError('CI Windows workflow must define on')
-    expect(Object.keys(windowsWorkflow.on).sort()).toEqual(['push', 'schedule', 'workflow_call', 'workflow_dispatch'])
+    expect(Object.keys(windowsWorkflow.on).sort()).toEqual(['workflow_dispatch'])
     expect(windowsWorkflow.concurrency).toEqual({
       group: 'ci-windows-${{ github.ref }}',
       'cancel-in-progress': true,
@@ -1132,7 +1148,7 @@ describe('CI workflow', () => {
     expect(windowsWorkflow.env).toEqual(prWorkflow.env)
     const pythonWorkflow = loadWorkflow('.github/workflows/ci-python.yml')
     if (!isRecord(pythonWorkflow.on)) throw new TypeError('CI Python workflow must define on')
-    expect(Object.keys(pythonWorkflow.on).sort()).toEqual(['push', 'schedule', 'workflow_call', 'workflow_dispatch'])
+    expect(Object.keys(pythonWorkflow.on).sort()).toEqual(['workflow_dispatch'])
     expect(pythonWorkflow.concurrency).toEqual({
       group: 'ci-python-${{ github.ref }}',
       'cancel-in-progress': true,
@@ -1144,7 +1160,8 @@ describe('CI workflow', () => {
       const job = workflow.jobs[name]
       if (!isRecord(job)) throw new TypeError(`${name} must be defined`)
       expect(job.concurrency).toBeUndefined()
-      // Standby drills remain post-merge work, but share run cancellation.
+      // Standby drills keep their credential-free push predicates, but share
+      // the manual workflow's run cancellation.
       expect(job.if).toBe("github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.DSH_RUN_MASTER_STANDBYS == 'true'")
     }
 
@@ -2185,7 +2202,7 @@ describe('npm release workflows', () => {
     const commands = dependencies.steps.flatMap(step =>
       isRecord(step) && typeof step.run === 'string' ? [step.run] : [])
 
-    expect(Object.keys(workflow.on).sort()).toEqual(['push', 'schedule', 'workflow_call', 'workflow_dispatch'])
+    expect(Object.keys(workflow.on).sort()).toEqual(['workflow_dispatch'])
     // Both verifications run from one step so the lane pays their longer half.
     const combined = commands.find(command => command.includes('verify-package-dependencies'))
     expect(combined).toContain('verify-npm-install-layout')

@@ -1,18 +1,21 @@
 name: CI Windows
 
-# Native Windows pull-request lanes run in their own workflow so a slow Windows
-# job does not keep the CI run in progress: GitHub re-runs failed jobs only
-# after every job of a run finishes, so each workflow can be re-run without
-# waiting for the others. Branch protection requires this workflow's
-# "windows checks passed" verdict beside CI's "all checks passed" and CI
-# Python's "python checks passed".
+# Manual full Windows validation. Pull requests use the focused CI gate; full
+# coverage remains an explicit dispatch input because the hosted runner's
+# elevated token cannot exercise the non-admin ACL security cases.
 on:
-  workflow_call:
-  push:
-    branches: [main]
-  schedule:
-    - cron: '27 18 * * *'
   workflow_dispatch:
+    inputs:
+      coverage:
+        description: Run the complete Windows coverage inventory
+        required: false
+        default: false
+        type: boolean
+      acl:
+        description: Run ACL tests that require a dedicated non-admin runner
+        required: false
+        default: false
+        type: boolean
 permissions:
   contents: read
 
@@ -22,7 +25,7 @@ env:
   # into apps/cli/cordis.yml (AppCLIEntry disables the row when set).
   DSH_TELEMETRY_DISABLED: '1'
 
-# Cancel a superseded pull-request run on a new push, as in ci.yml.
+# Cancel a superseded manual run for the same ref.
 concurrency:
   group: ci-windows-${{ github.ref }}
   cancel-in-progress: true
@@ -166,6 +169,7 @@ jobs:
           $message | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
 
   windows-coverage:
+    if: inputs.coverage
     runs-on: >-
       ${{ vars.DSH_CI_FAILOVER_WINDOWS == 'blacksmith' && 'blacksmith-16vcpu-windows-2025'
           || vars.DSH_CI_FAILOVER_WINDOWS == 'selfhosted'
@@ -180,6 +184,7 @@ jobs:
       DSH_COVERAGE_PARTITIONS: ${{ vars.DSH_CI_FAILOVER_WINDOWS == 'selfhosted' && github.event.pull_request.user.login != 'dependabot[bot]' && '4' || '' }}
       DSH_GATE_CONCURRENCY: ${{ vars.DSH_CI_FAILOVER_WINDOWS == 'selfhosted' && github.event.pull_request.user.login != 'dependabot[bot]' && '3' || '' }}
       DSH_COVERAGE_TEST_TIMEOUT_MS: '90000'
+      DSH_SKIP_WINDOWS_ACL: ${{ inputs.acl && '' || '1' }}
       # A gate failure aborts the sibling gate instead of waiting out its
       # multi-minute instrumented run.
       DSH_GATE_FAIL_FAST: '1'

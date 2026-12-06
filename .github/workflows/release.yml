@@ -2,17 +2,12 @@
 # entries, all on one version. The vendored framework and the native packages are
 # separate sequences with their own workflows and version lines.
 #
-# Pack and dependency-layout verification run without credentials on every pull
-# request and master push. Publication is a manual workflow_dispatch of
-# release-publish.yml from a dsh-v* tag.
+# Pack and dependency-layout verification run on explicit manual dispatch.
+# Publication is a separate manual workflow_dispatch of release-publish.yml
+# from a dsh-v* tag.
 name: Release (dsh)
 
 on:
-  workflow_call:
-  push:
-    branches: [main]
-  schedule:
-    - cron: '47 18 * * *'
   workflow_dispatch:
 
 permissions:

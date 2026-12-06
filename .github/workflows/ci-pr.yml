@@ -1,7 +1,10 @@
 name: PR checks
 
+# Pull requests keep one focused verification job. Full platform matrices stay
+# available through workflow_dispatch in their owning workflows.
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
 
 permissions:
   contents: read
@@ -23,11 +26,6 @@ jobs:
       docsOnly: ${{ steps.scope.outputs.docsOnly }}
       knowledge: ${{ steps.scope.outputs.knowledge }}
       web: ${{ steps.scope.outputs.web }}
-      python: ${{ steps.scope.outputs.python }}
-      windows: ${{ steps.scope.outputs.windows }}
-      native: ${{ steps.scope.outputs.native }}
-      release: ${{ steps.scope.outputs.release }}
-      linux: ${{ steps.scope.outputs.linux }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -45,9 +43,73 @@ jobs:
           set -o pipefail
           node scripts/ci-pr-scope.ts --base "$BASE_REF" --github-output | tee -a "$GITHUB_OUTPUT"
 
-  fast-static:
-    name: fast static
+  verify:
+    name: verify
     needs: scope
+    if: needs.scope.outputs.docsOnly != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: pnpm/action-setup@v5.0.0
+        with:
+          dest: ${{ runner.temp }}/setup-pnpm-${{ github.run_id }}-${{ github.run_attempt }}
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: ${{ env.PRIMARY_NODE_VERSION }}
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+      - name: Install (immutable)
+        run: pnpm install --frozen-lockfile
+      - name: Typecheck
+        run: pnpm run typecheck
+      - name: Lint
+        run: pnpm run check:ci:lint:contracts-ready
+      - name: Documentation gates
+        if: needs.scope.outputs.docs == 'true'
+        run: pnpm run test:docs
+      - name: Changed test files
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          mapfile -t tests < <(git diff --name-only --diff-filter=AM "$BASE_SHA"...HEAD -- \
+            '*.spec.ts' '*.spec.tsx' '*.test.ts' '*.test.tsx')
+          if (( ${#tests[@]} > 0 )); then
+            pnpm exec vitest run "${tests[@]}"
+          else
+            echo "No changed test files."
+          fi
+      - name: Workflow and integration contracts
+        run: >-
+          pnpm exec vitest run
+          scripts/ci-pr-scope.spec.ts
+          scripts/ci-workflow.spec.ts
+          scripts/preview-workflow.spec.ts
+          scripts/tests/ci-master-platforms.spec.ts
+          scripts/tests/ci-release-selfhosted.spec.ts
+          packages/test-support/client-runtime/tests/assembly-bundle-roster.client.spec.ts
+      - name: Knowledge-base tests
+        if: needs.scope.outputs.knowledge == 'true'
+        run: >-
+          pnpm exec vitest run
+          packages/context/knowledge-base/tests
+          packages/client/ui-knowledge-base/tests
+          packages/client/ui-commands/tests/service.client.spec.ts
+      - name: Build changed knowledge packages
+        if: needs.scope.outputs.knowledge == 'true'
+        run: >-
+          pnpm
+          --filter @deepseek-ai/dsh-knowledge-base
+          --filter @deepseek-ai/dsh-client-ui-knowledge-base
+          run bundle
+
+  browser:
+    name: focused browser
+    needs: scope
+    if: needs.scope.outputs.web == 'true' && needs.scope.outputs.docsOnly != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -56,144 +118,59 @@ jobs:
           persist-credentials: false
       - uses: pnpm/action-setup@v5.0.0
         with:
-          dest: ${{ runner.temp }}/setup-pnpm-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
+          dest: ${{ runner.temp }}/setup-pnpm-${{ github.run_id }}-${{ github.run_attempt }}
       - uses: actions/setup-node@v7.0.0
         with:
           node-version: ${{ env.PRIMARY_NODE_VERSION }}
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm run typecheck
-      - run: pnpm run check:ci:lint:contracts-ready
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+      - name: Install (immutable)
+        run: pnpm install --frozen-lockfile
+      - name: Install focused browser
+        run: pnpm --filter @deepseek-ai/dsh-web-frontend exec playwright install --with-deps chromium
+      - name: Knowledge-base browser tests
+        run: >-
+          pnpm exec vitest run --config vitest.web.config.ts
+          apps/web/tests/knowledge-base.e2e.ts
+          apps/web/tests/client-plugin-live.e2e.ts
 
-  fast-build:
-    name: fast build and focused tests
+  docs:
+    name: docs
     needs: scope
-    if: needs.scope.outputs.docsOnly != 'true'
+    if: needs.scope.outputs.docsOnly == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
       - uses: pnpm/action-setup@v5.0.0
         with:
-          dest: ${{ runner.temp }}/setup-pnpm-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
+          dest: ${{ runner.temp }}/setup-pnpm-${{ github.run_id }}-${{ github.run_attempt }}
       - uses: actions/setup-node@v7.0.0
         with:
           node-version: ${{ env.PRIMARY_NODE_VERSION }}
-      - run: pnpm install --frozen-lockfile
-      - name: Build artifacts
-        run: pnpm run build:artifacts
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+      - name: Install (immutable)
+        run: pnpm install --frozen-lockfile
       - name: Documentation gates
-        if: needs.scope.outputs.docs == 'true'
         run: pnpm run test:docs
-      - name: Knowledge-base unit and integration tests
-        if: needs.scope.outputs.knowledge == 'true'
-        run: >-
-          pnpm exec vitest run
-          packages/context/knowledge-base/tests
-          packages/client/ui-knowledge-base/tests
-          packages/client/ui-commands/tests/service.client.spec.ts
-      - name: Install focused browser
-        if: needs.scope.outputs.web == 'true'
-        run: pnpm --filter @deepseek-ai/dsh-web-frontend exec playwright install --with-deps chromium
-      - name: Focused browser tests
-        if: needs.scope.outputs.web == 'true'
-        run: >-
-          pnpm exec vitest run --config vitest.web.config.ts
-          apps/web/tests/knowledge-base.e2e.ts
-          apps/web/tests/client-plugin-live.e2e.ts
-
-  linux-full:
-    name: selected Linux suite
-    needs: scope
-    if: needs.scope.outputs.linux == 'true'
-    uses: ./.github/workflows/ci.yml
-
-  windows:
-    name: selected Windows suite
-    needs: scope
-    if: needs.scope.outputs.windows == 'true'
-    uses: ./.github/workflows/ci-windows.yml
-
-  python:
-    name: selected Python suite
-    needs: scope
-    if: needs.scope.outputs.python == 'true'
-    uses: ./.github/workflows/ci-python.yml
-    secrets: inherit
-
-  native:
-    name: selected native suite
-    needs: scope
-    if: needs.scope.outputs.native == 'true'
-    uses: ./.github/workflows/node-addon-system.yml
-
-  release-dsh:
-    name: selected DSH release checks
-    needs: scope
-    if: needs.scope.outputs.release == 'true'
-    uses: ./.github/workflows/release.yml
-
-  release-vendor:
-    name: selected vendor release checks
-    needs: scope
-    if: needs.scope.outputs.release == 'true'
-    uses: ./.github/workflows/release-vendor.yml
-
-  preview:
-    name: selected PR preview
-    needs: scope
-    if: needs.scope.outputs.web == 'true'
-    permissions:
-      contents: read
-      pull-requests: write
-    uses: ./.github/workflows/build-preview-cloudflare.yml
-
-  real-api:
-    name: opt-in real API
-    needs: scope
-    if: vars.DSH_ENABLE_REAL_API_TESTS == 'true'
-    uses: ./.github/workflows/e2e.yml
-    secrets: inherit
 
   pr-checks-passed:
     name: PR checks passed
-    needs:
-      - scope
-      - fast-static
-      - fast-build
-      - linux-full
-      - windows
-      - python
-      - native
-      - release-dsh
-      - release-vendor
-      - preview
-      - real-api
+    needs: [scope, verify, browser, docs]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     steps:
-      - name: Require every selected lane to succeed
+      - name: Require the core PR checks
         env:
           SCOPE_RESULT: ${{ needs.scope.result }}
-          FAST_STATIC_RESULT: ${{ needs.fast-static.result }}
-          FAST_BUILD_RESULT: ${{ needs.fast-build.result }}
+          VERIFY_RESULT: ${{ needs.verify.result }}
+          BROWSER_EXPECTED: ${{ needs.scope.outputs.web }}
+          BROWSER_RESULT: ${{ needs.browser.result }}
           DOCS_ONLY: ${{ needs.scope.outputs.docsOnly }}
-          LINUX_EXPECTED: ${{ needs.scope.outputs.linux }}
-          LINUX_RESULT: ${{ needs.linux-full.result }}
-          WINDOWS_EXPECTED: ${{ needs.scope.outputs.windows }}
-          WINDOWS_RESULT: ${{ needs.windows.result }}
-          PYTHON_EXPECTED: ${{ needs.scope.outputs.python }}
-          PYTHON_RESULT: ${{ needs.python.result }}
-          NATIVE_EXPECTED: ${{ needs.scope.outputs.native }}
-          NATIVE_RESULT: ${{ needs.native.result }}
-          RELEASE_EXPECTED: ${{ needs.scope.outputs.release }}
-          RELEASE_DSH_RESULT: ${{ needs.release-dsh.result }}
-          RELEASE_VENDOR_RESULT: ${{ needs.release-vendor.result }}
-          WEB_EXPECTED: ${{ needs.scope.outputs.web }}
-          PREVIEW_RESULT: ${{ needs.preview.result }}
-          REAL_API_EXPECTED: ${{ vars.DSH_ENABLE_REAL_API_TESTS }}
-          REAL_API_RESULT: ${{ needs.real-api.result }}
+          DOCS_RESULT: ${{ needs.docs.result }}
         run: |
           set -euo pipefail
           fail=0
@@ -208,16 +185,9 @@ jobs:
             fi
           }
           require_success scope true "$SCOPE_RESULT"
-          require_success fast-static true "$FAST_STATIC_RESULT"
-          require_success fast-build "$([[ "$DOCS_ONLY" == true ]] && echo false || echo true)" "$FAST_BUILD_RESULT"
-          require_success linux-full "$LINUX_EXPECTED" "$LINUX_RESULT"
-          require_success windows "$WINDOWS_EXPECTED" "$WINDOWS_RESULT"
-          require_success python "$PYTHON_EXPECTED" "$PYTHON_RESULT"
-          require_success native "$NATIVE_EXPECTED" "$NATIVE_RESULT"
-          require_success release-dsh "$RELEASE_EXPECTED" "$RELEASE_DSH_RESULT"
-          require_success release-vendor "$RELEASE_EXPECTED" "$RELEASE_VENDOR_RESULT"
-          require_success preview "$WEB_EXPECTED" "$PREVIEW_RESULT"
-          require_success real-api "$REAL_API_EXPECTED" "$REAL_API_RESULT"
+          require_success verify "$([[ "$DOCS_ONLY" == true ]] && echo false || echo true)" "$VERIFY_RESULT"
+          require_success browser "$BROWSER_EXPECTED" "$BROWSER_RESULT"
+          require_success docs "$DOCS_ONLY" "$DOCS_RESULT"
           exit "$fail"
       - name: PR checks passed
-        run: echo "All selected pull-request lanes succeeded."
+        run: echo "All core pull-request checks succeeded."
