@@ -8,7 +8,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Contributors can link Issues as context without coupling pull-request validation to Project availability. Resolving references additionally enforce Project Priority. The required `Issue policy` job and the separate lifecycle workflow use trusted default-branch code.
+The upstream project can link Issues as context without coupling pull-request validation to Project availability. Resolving references additionally enforce Project Priority. This standalone copy retains the implementation for reference but exposes `Issue policy` and `Issue lifecycle` only through `workflow_dispatch`; the upstream Project, GitHub App, organization, and ruleset bindings do not apply here.
 
 ## Table of Contents
 

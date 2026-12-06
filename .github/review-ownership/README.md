@@ -4,6 +4,8 @@
 
 Two approval publishers are configured during a staged rollout. The legacy [`weighted-approval` workflow](../workflows/weighted-approval.yml) publishes the required `weighted approval` commit status and its `weighted approval decision` check run at their existing paths. The active ruleset `20925054` requires one approving review and that status. The pilot [`weighted-approval-machine` workflow](../workflows/weighted-approval-machine.yml) publishes the same decision as a status comment authored by `github-actions[bot]` and an approving review from the machine account `deepseek-ai-harness`, and publishes only when the `DSH_APPROVAL_REVIEW_SCOPE` repository variable selects it. Its job token has `contents: read`, `pull-requests: read`, and `issues: write`; the approving review uses the machine account’s PAT from the `weighted-approval` deployment environment. The machine review counts toward the one-approval requirement, but the required status still blocks a pull request below the weighted threshold; ruleset `27532727` stays disabled. Reviewers are chosen manually; an eligible delegation command requests review from its recipient.
 
+This standalone repository does not inherit the upstream approval Apps, deployment environments, rulesets, or reviewer identities. The legacy publisher, machine publisher, and review-event workflow are retained for reference but respond only to `workflow_dispatch`; their implementation must be remapped before automatic approval is enabled here.
+
 ## Table of Contents
 
 - [Approval scoring](#approval-scoring)
