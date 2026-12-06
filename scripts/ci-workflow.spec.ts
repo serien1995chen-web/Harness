@@ -41,6 +41,9 @@ describe('CI workflow', () => {
     expect(verifyCommands.join('\n')).toContain('git diff --name-only --diff-filter=AM "$BASE_SHA"...HEAD')
     expect(verifyCommands).not.toContain('pnpm run build:artifacts')
     expect(workflowJob(gate, 'browser').if).toContain("needs.scope.outputs.web == 'true'")
+    const browserSteps = workflowJob(gate, 'browser').steps
+    if (!Array.isArray(browserSteps)) throw new TypeError('browser must define steps')
+    expect(browserSteps).toContainEqual(expect.objectContaining({ run: 'pnpm run build:artifacts' }))
     expect(workflowJob(gate, 'docs').if).toContain("needs.scope.outputs.docsOnly == 'true'")
     for (const file of [
       'ci.yml',

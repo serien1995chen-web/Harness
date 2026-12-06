@@ -126,6 +126,8 @@ jobs:
           cache-dependency-path: pnpm-lock.yaml
       - name: Install (immutable)
         run: pnpm install --frozen-lockfile
+      - name: Build web artifacts
+        run: pnpm run build:artifacts
       - name: Install focused browser
         run: pnpm --filter @deepseek-ai/dsh-web-frontend exec playwright install --with-deps chromium
       - name: Knowledge-base browser tests
