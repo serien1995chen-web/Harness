@@ -75,12 +75,20 @@ export const fragmentSchema = z.object({
   sourceUrl: z.url().refine(value => /^https?:\/\//i.test(value)).nullable(),
 }).strict()
 
+/** One selected Space omitted from a partial retrieval response. */
+export const retrievalFailureSchema = z.object({
+  knowledgeSpaceId: spaceId,
+  code: z.string().min(1).max(64),
+  reason: z.string().min(1).max(128),
+}).strict()
+
 /** Validated chat retrieval payload consumed by the Host prompt injector. */
 export const retrievalSchema = z.object({
   searchId: z.string().min(1),
   partial: z.boolean(),
   degraded: z.array(z.string()),
   fragments: z.array(fragmentSchema),
+  failedSpaces: z.array(retrievalFailureSchema).max(20),
   contextText: z.string().min(1),
   durationMs: timestamp,
 }).strict()

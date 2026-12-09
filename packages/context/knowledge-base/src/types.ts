@@ -66,12 +66,20 @@ export interface KnowledgeFragment {
   readonly sourceUrl: string | null
 }
 
+/** One selected Space that could not contribute to a partial retrieval. */
+export interface KnowledgeRetrievalFailure {
+  readonly knowledgeSpaceId: string
+  readonly code: string
+  readonly reason: string
+}
+
 /** Aggregated retrieval payload consumed by the Host prompt injector. */
 export interface KnowledgeRetrieval {
   readonly searchId: string
   readonly partial: boolean
   readonly degraded: readonly string[]
   readonly fragments: readonly KnowledgeFragment[]
+  readonly failedSpaces: readonly KnowledgeRetrievalFailure[]
   readonly contextText: string
   readonly durationMs: number
 }
@@ -98,7 +106,15 @@ declare module '@deepseek-ai/dsh-llm' {
 
 declare module '@deepseek-ai/dsh-typert-protocol' {
   interface RemoteErrorDetailsMap {
-    'knowledge-base/request-failed': { readonly code?: string }
+    'knowledge-base/request-failed': {
+      readonly code?: string
+      readonly httpStatus?: number
+      readonly upstreamCode?: string
+      readonly upstreamMessage?: string
+      readonly upstreamDetails?: Readonly<Record<string, unknown>>
+      readonly requestId?: string
+      readonly traceId?: string
+    }
     'knowledge-base/session-unavailable': { readonly sessionId: SessionId }
     'knowledge-base/binding-conflict': { readonly current: KnowledgeBaseBinding | null }
     'knowledge-base/persistence-unavailable': {}

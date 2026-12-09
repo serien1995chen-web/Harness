@@ -1,5 +1,5 @@
 ---
-description: "DeepSeek Harness Web GUI 的知识库选择弹窗、输入框绑定条和嵌入式管理页面。"
+description: "DeepSeek Harness Web GUI 的知识库选择弹窗、会话面板数量和嵌入式管理页面。"
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-本客户端插件在输入框加号菜单加入“知识库”，管理只属于当前会话的多选绑定，并在 Harness 主面板中嵌入独立知识库管理页面。它复用 Harness 弹窗、控件、主题 token 和响应式布局。
+本客户端插件在输入框加号菜单加入“知识库”，管理只属于当前会话的多选绑定，在会话面板中显示数量，并默认在 Harness 主面板中嵌入独立知识库管理页面。它复用 Harness 弹窗、控件、主题 token 和响应式布局。
 
 ## 目录
 
@@ -24,18 +24,18 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-与 `ui-commands` 和 `ui-conversation` 一起挂载。输入框选择“知识库”后打开双栏选择器；保存后，输入框上方显示已绑定知识库数量的紧凑标签。侧栏“知识库”打开管理 URL。
+与 `ui-commands`、`ui-conversation` 和 `ui-session-panel` 一起挂载。输入框或会话面板中的“知识库”行打开双栏选择器；完成凭据配置时，Harness 默认打开嵌入式管理工作台，并在会话面板的环境下方显示当前数量。
 
 ### 交互状态
 
-选择器区分 Loading、无权限、无搜索结果、保存失败、数量上限和保存中。文件夹显示父级路径并缩进子项，只有知识库空间带复选框。关闭或保存失败会保留草稿；清空失败时当前绑定继续显示，并给出本地化错误。在保存成功前，界面不会假装绑定已完成。
+选择器区分 Loading、无权限、无搜索结果、保存失败、数量上限和保存中。文件夹显示父级路径并缩进子项，只有知识库空间带复选框。右侧保留已选列表，但不显示数量标题。关闭或保存失败会保留草稿；在保存成功前，界面不会假装绑定已完成。
 
 <a id="understand-the-implementation"></a>
 ## 理解实现
 
 每个会话有一个 `KnowledgeDialogController` 管理草稿与保存流程。已提交状态来自 `knowledgeBaseBinding`，不会把选择保存成全局客户端状态。
 
-管理面板通过 `knowledgeBase.info()` 获取运行时 URL 和凭据配置状态，API Key 不会进入浏览器。
+管理面板通过 `knowledgeBase.info()` 获取运行时 URL 和凭据配置状态，API Key 不会进入浏览器。嵌入 iframe 时知识库应用隐藏自身导航，独立页面仍显示完整管理界面。
 
 <a id="further-exploration"></a>
 ## 进一步探索
@@ -64,7 +64,7 @@ kind: "package-reference"
 <a id="known-limitations-and-deferred-work"></a>
 ## 已知限制
 
-- 管理页通过 iframe 嵌入，继续拥有知识库平台自己的导航、登录和生命周期。浏览器可能隐藏 DNS、TLS、混合内容、CSP 和 frame 策略失败，因此面板使用 error 事件和 12 秒加载期限做最佳努力检测，并始终保留“新窗口打开”降级入口。
+- 管理页通过 iframe 嵌入，继续拥有知识库平台的登录和生命周期。浏览器可能隐藏 DNS、TLS、混合内容、CSP 和 frame 策略失败，因此面板使用 error 事件和 12 秒加载期限做最佳努力检测。
 
 ### 开发备注
 

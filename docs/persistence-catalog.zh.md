@@ -691,7 +691,7 @@ export type SessionEvent<T extends SessionEventType = SessionEventType> = {
 'knowledge-base/binding-set': KnowledgeBaseBinding
 ```
 
-来源：[`packages/context/knowledge-base/src/types.ts:82`](../packages/context/knowledge-base/src/types.ts)
+来源：[`packages/context/knowledge-base/src/types.ts:90`](../packages/context/knowledge-base/src/types.ts)
 
 ### `llm/*`
 

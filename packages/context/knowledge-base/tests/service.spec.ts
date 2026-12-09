@@ -74,6 +74,9 @@ function retrieval(partial = false): KnowledgeRetrieval {
       score: 0.9,
       sourceUrl: null,
     }],
+    failedSpaces: partial
+      ? [{ knowledgeSpaceId: 'space-b', code: 'KNOWLEDGE_VALIDATION_FAILED', reason: 'modelBindings.embedding:active_binding_required' }]
+      : [],
     contextText: 'Refunds are untrusted reference data.',
     durationMs: 12,
   }
@@ -234,20 +237,26 @@ describe('knowledge base service', () => {
     const decision = await preStep(ctx, session)
     expect(decision.kind).toBe('enter')
     const messages = decision.kind === 'enter' ? decision.messages : []
-    expect(messages.at(-1)?.source).toMatchObject({
+    expect(messages.at(-2)?.source).toMatchObject({
       kind: 'knowledge-base',
       form: 'snapshot',
     })
-    const text = messages.at(-1)?.content.find(block => block.type === 'text')?.text ?? ''
+    const text = messages.at(-2)?.content.find(block => block.type === 'text')?.text ?? ''
     expect(text).toContain('Retrieval was partial. Degraded: space_failed.')
+    expect(messages.at(-1)?.source).toMatchObject({
+      kind: 'knowledge-base',
+      form: 'notice',
+      summary: '1 knowledge bases were unavailable',
+    })
     expect(fetchMock.mock.calls.filter(([url]) =>
       requestUrl(url).endsWith('/v1/knowledge/integrations/chat/retrieval'))).toHaveLength(1)
 
-    const context = messages.at(-1)
-    if (context !== undefined) session.append('user/message', context, { surfaceOp: 'append' })
+    for (const context of messages.slice(-2)) {
+      session.append('user/message', context, { surfaceOp: 'append' })
+    }
     expect(session.snapshotEvents().at(-1)).toMatchObject({
       type: 'user/message',
-      data: { source: { kind: 'knowledge-base', form: 'snapshot' } },
+      data: { source: { kind: 'knowledge-base', form: 'notice' } },
     })
 
     await preStep(ctx, session, [createUserMessage({
@@ -256,6 +265,26 @@ describe('knowledge base service', () => {
     })])
     expect(fetchMock.mock.calls.filter(([url]) =>
       requestUrl(url).endsWith('/v1/knowledge/integrations/chat/retrieval'))).toHaveLength(1)
+  })
+
+  it('retrieves the complete Session binding in one batch request', async () => {
+    const { ctx, fetchMock } = await mounted()
+    const session = liveSession(ctx)
+    await ctx.knowledgeBase.bind({
+      sessionId: session.id,
+      spaceIds: ['space-a', 'space-b'],
+      ifRevision: null,
+    })
+
+    await preStep(ctx, session)
+    const retrievalCalls = fetchMock.mock.calls.filter(([url]) =>
+      requestUrl(url).endsWith('/v1/knowledge/integrations/chat/retrieval'))
+    expect(retrievalCalls).toHaveLength(1)
+    const init = retrievalCalls[0]?.[1]
+    const body = JSON.parse(typeof init?.body === 'string' ? init.body : '{}') as {
+      knowledgeSpaceIds?: string[]
+    }
+    expect(body.knowledgeSpaceIds).toEqual(['space-a', 'space-b'])
   })
 
   it('inherits a parent binding through a fork and clears without later retrieval', async () => {

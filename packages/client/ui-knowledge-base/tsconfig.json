@@ -16,6 +16,7 @@
     { "path": "../ui-primitives" },
     { "path": "../ui-renderer" },
     { "path": "../ui-session" },
+    { "path": "../ui-session-panel" },
     { "path": "../ui-sidebar" },
     { "path": "../ui-slots" },
     { "path": "../../core/session" }

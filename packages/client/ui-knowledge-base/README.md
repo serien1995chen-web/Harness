@@ -1,5 +1,5 @@
 ---
-description: "Knowledge-base selection dialog, composer binding strip, and embedded management workspace for the DeepSeek Harness Web GUI."
+description: "Knowledge-base selection dialog, Session-panel count, and embedded management workspace for the DeepSeek Harness Web GUI."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-This Client plugin adds Knowledge to the composer's Add menu, manages a Session-scoped multi-select binding, and hosts the independent knowledge management application in a main panel. It uses the shared Harness modal, controls, theme tokens, and responsive behavior.
+This Client plugin adds Knowledge to the composer's Add menu, manages a Session-scoped multi-select binding, reports its count in the Session panel, and hosts the independent knowledge management application in the default main panel. It uses the shared Harness modal, controls, theme tokens, and responsive behavior.
 
 ## Table of Contents
 
@@ -23,17 +23,17 @@ This Client plugin adds Knowledge to the composer's Add menu, manages a Session-
 
 ## Use this package
 
-Mount the package beside `ui-commands` and `ui-conversation`. Selecting Knowledge from the composer opens a two-column picker; saved selections appear in a compact strip above the composer. The sidebar Knowledge panel embeds the configured management URL.
+Mount the package beside `ui-commands`, `ui-conversation`, and `ui-session-panel`. Selecting Knowledge from the composer or the Session panel's Knowledge row opens a two-column picker. When credentials are configured, Harness initially opens the embedded management workspace; its Session panel reports the current count below Environment.
 
 ### Interaction states
 
-The picker distinguishes loading, empty access, no search matches, save failure, selection limit, and saving. Folders show their parent path and indent their children; only Spaces have checkboxes. Closing or failing the save keeps the draft open, and a failed strip action keeps the current binding visible with its localized error. Ctrl, Cmd, and Shift key handling belongs to the native checkbox and modal controls.
+The picker distinguishes loading, empty access, no search matches, save failure, selection limit, and saving. Folders show their parent path and indent their children; only Spaces have checkboxes. The selected list stays available while count labels are omitted. Closing or failing the save keeps the draft open. Ctrl, Cmd, and Shift key handling belongs to the native checkbox and modal controls.
 
 ## Understand the implementation
 
 One `KnowledgeDialogController` owns each Session's draft and save lifecycle. The current committed binding is read from `knowledgeBaseBinding`; the draft is never committed as a client-only global setting.
 
-The management panel reads `knowledgeBase.info()` for its runtime URL and credential-configured state. It never receives the API key.
+The management panel reads `knowledgeBase.info()` for its runtime URL and credential-configured state. It never receives the API key. The embedded knowledge application removes its own navigation when iframe-hosted, while a standalone page keeps the complete management UI.
 
 ## Further exploration
 
@@ -59,7 +59,7 @@ No direct effect until the Host appends retrieved evidence.
 
 ## Known Limitations and Deferred Work
 
-- The management page is embedded with an iframe and therefore retains the knowledge platform's own navigation, authentication, and lifecycle. Browsers can hide DNS, TLS, mixed-content, CSP, and frame-policy failures, so the panel's error event and 12-second load deadline provide best-effort detection; the external-window action remains available.
+- The management page is embedded with an iframe and therefore retains the knowledge platform's authentication and lifecycle. Browsers can hide DNS, TLS, mixed-content, CSP, and frame-policy failures, so the panel's error event and 12-second load deadline provide best-effort detection.
 
 ### Dev Note
 

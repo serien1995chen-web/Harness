@@ -1,3 +1,4 @@
+import { boundContextSummary } from '@deepseek-ai/dsh-llm'
 import { createUserMessage, extractTextContent } from '@deepseek-ai/dsh-llm/message'
 import type { UserMessage } from '@deepseek-ai/dsh-llm'
 import type { KnowledgeRetrieval } from './types.ts'
@@ -49,4 +50,38 @@ export function knowledgeContextMessage(retrieval: KnowledgeRetrieval): UserMess
       })),
     },
   })
+}
+
+/**
+ * Build the durable evidence snapshot and any user-visible partial-failure notice.
+ * @param retrieval - API response consumed by the step.
+ * @returns evidence followed by a notice when retrieval was partial.
+ */
+export function knowledgeContextMessages(retrieval: KnowledgeRetrieval): UserMessage[] {
+  const evidence = knowledgeContextMessage(retrieval)
+  if (!retrieval.partial) return [evidence]
+  const failures = retrieval.failedSpaces.map(failure =>
+    `${failure.knowledgeSpaceId} (${failure.code}: ${failure.reason})`)
+  const text = failures.length === 0
+    ? `Knowledge retrieval was partial. Degraded: ${retrieval.degraded.join(', ') || 'unspecified'}.`
+    : [
+      'Knowledge retrieval continued with the remaining selected knowledge bases.',
+      'Unavailable knowledge bases:',
+      ...failures,
+    ].join('\n')
+  return [
+    evidence,
+    createUserMessage({
+      content: [{ type: 'text', text }],
+      source: {
+        kind: 'knowledge-base',
+        form: 'notice',
+        summary: boundContextSummary(
+          failures.length === 0
+            ? 'Knowledge retrieval was partial'
+            : `${failures.length} knowledge bases were unavailable`,
+        ),
+      },
+    }),
+  ]
 }

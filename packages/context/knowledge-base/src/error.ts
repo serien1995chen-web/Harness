@@ -9,7 +9,28 @@ export type KnowledgeBaseErrorCode =
   | 'KNOWLEDGE_BASE_SESSION_UNAVAILABLE'
   | 'KNOWLEDGE_BASE_SPACE_UNAVAILABLE'
 
+/** Safe upstream diagnostics retained for the browser-facing failure. */
+export interface KnowledgeBaseErrorDetails {
+  readonly httpStatus?: number
+  readonly upstreamCode?: string
+  readonly upstreamMessage?: string
+  readonly upstreamDetails?: Readonly<Record<string, unknown>>
+  readonly requestId?: string
+  readonly traceId?: string
+}
+
+interface KnowledgeBaseErrorOptions extends ErrorOptions {
+  readonly details?: KnowledgeBaseErrorDetails
+}
+
 /** Typed failure raised by the Host integration. */
 export class KnowledgeBaseError extends HarnessError {
   declare readonly code: KnowledgeBaseErrorCode
+  /** Safe upstream diagnostics retained for user-visible details. */
+  readonly details: KnowledgeBaseErrorDetails
+
+  constructor(message: string, code: KnowledgeBaseErrorCode, options: KnowledgeBaseErrorOptions = {}) {
+    super(message, code, options)
+    this.details = options.details ?? {}
+  }
 }

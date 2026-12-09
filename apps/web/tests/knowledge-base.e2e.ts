@@ -3,6 +3,7 @@ import type { AddressInfo } from 'node:net'
 import type { Browser, Page } from 'playwright'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { chromium } from 'playwright'
+import { createAssistantMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
 import { launchWebScaffold, type WebScaffold } from './scaffold.ts'
 import { connectFreshWorkspace, newEnglishPage } from './support.ts'
 
@@ -70,6 +71,25 @@ describe('knowledge-base Web integration', () => {
               description: 'Billing guidance',
               modelBindings: { embedding: { modelType: 'embedding', modelId: 'embedding-b' } },
             },
+            {
+              id: 'space-claims',
+              name: 'Claims',
+              kind: 'space',
+              parentSpaceId: 'folder-policies',
+              description: 'Claims guidance',
+              modelBindings: {
+                llm: {
+                  modelType: 'llm',
+                  modelId: 'deepseek-v4.1-flash',
+                  displayName: 'DeepSeek V4.1 Flash',
+                },
+                embedding: {
+                  modelType: 'embedding',
+                  modelId: 'embedding-c',
+                  displayName: 'Qwen embedding',
+                },
+              },
+            },
           ],
           pageInfo: { hasMore: false, nextCursor: null },
         }))
@@ -123,44 +143,151 @@ describe('knowledge-base Web integration', () => {
     else process.env.KB_INTEGRATION_WORKSPACE_ID = originals.workspaceId
   })
 
-  it('selects two Spaces from the Add menu, persists the binding, and opens the management panel', async () => {
-    const launcher = page.getByRole('button', { name: 'Add files or run commands', exact: true })
-    await launcher.click()
-    const menu = page.getByRole('listbox', { name: 'Trigger suggestions' })
-    await menu.getByRole('option').first().waitFor({ timeout: 10_000 })
-    await menu.getByRole('status').waitFor({ state: 'hidden', timeout: 10_000 })
-    const labels = await menu.getByRole('option').allTextContents()
-    const file = labels.findIndex(label => label.startsWith('File'))
-    const goal = labels.findIndex(label => label.includes('Goal'))
-    const plan = labels.findIndex(label => label.includes('Plan'))
-    const feedback = labels.findIndex(label => label.includes('Feedback'))
-    const knowledge = labels.findIndex(label => label.includes('Knowledge'))
-    expect([file, goal, plan, feedback, knowledge].every(index => index >= 0)).toBe(true)
-    expect([file, goal, plan, feedback, knowledge]).toEqual(
-      [...[file, goal, plan, feedback, knowledge]].sort((left, right) => left - right),
-    )
+  it('opens Knowledge by default and keeps multi-Space counts in each Session panel', async () => {
+    const currentSession = () => page.evaluate(() => {
+      const stored = localStorage.getItem('dsh.sessions.current')
+      return stored === null ? null : (JSON.parse(stored) as { sessionId: string }).sessionId
+    })
+    const findSession = (id: string) =>
+      scaffold.ctx.sessions.list().find(session => String(session.id) === id)
+    const openPicker = async () => {
+      await page.getByRole('button', { name: 'Add files or run commands', exact: true }).click()
+      const menu = page.getByRole('listbox', { name: 'Trigger suggestions' })
+      await menu.getByRole('option').first().waitFor({ timeout: 10_000 })
+      await menu.getByRole('status').waitFor({ state: 'hidden', timeout: 10_000 })
+      const labels = await menu.getByRole('option').allTextContents()
+      const file = labels.findIndex(label => label.startsWith('File'))
+      const goal = labels.findIndex(label => label.includes('Goal'))
+      const plan = labels.findIndex(label => label.includes('Plan'))
+      const feedback = labels.findIndex(label => label.includes('Feedback'))
+      const knowledge = labels.findIndex(label => label.includes('Knowledge'))
+      expect([file, goal, plan, feedback, knowledge].every(index => index >= 0)).toBe(true)
+      expect([file, goal, plan, feedback, knowledge]).toEqual(
+        [...[file, goal, plan, feedback, knowledge]].sort((left, right) => left - right),
+      )
+      await menu.getByRole('option').filter({ hasText: 'Knowledge' }).click()
+      const dialog = page.getByRole('dialog', { name: 'Select knowledge' })
+      await dialog.waitFor()
+      await dialog.getByText('Policies', { exact: true }).first().waitFor()
+      expect(await dialog.getByRole('checkbox').count()).toBe(3)
+      expect(await dialog.getByRole('region', { name: 'Selected knowledge' }).count()).toBe(0)
+      expect(await dialog.getByText('No knowledge selected', { exact: true }).count()).toBe(0)
+      expect(await dialog.getByText(/knowledge bases selected/u).count()).toBe(0)
+      expect(await dialog.getByText(/saved for this chat/u).count()).toBe(0)
+      return dialog
+    }
+    const choose = async (selected: readonly string[]) => {
+      const dialog = await openPicker()
+      const initialBox = await dialog.boundingBox()
+      for (const name of ['Refund policy', 'Billing', 'Claims']) {
+        const box = dialog.getByRole('checkbox', { name, exact: true })
+        if (selected.includes(name)) await box.check()
+        else await box.uncheck()
+      }
+      expect(await dialog.getByRole('region', { name: 'Selected knowledge' }).count()).toBe(0)
+      expect(await dialog.getByText('No knowledge selected', { exact: true }).count()).toBe(0)
+      const selectedBox = await dialog.boundingBox()
+      expect(selectedBox?.width).toBe(initialBox?.width)
+      expect(selectedBox?.height).toBe(initialBox?.height)
+      await dialog.getByRole('button', { name: 'Confirm', exact: true }).click()
+      await dialog.waitFor({ state: 'hidden' })
+    }
+    const createSession = async () => {
+      const created = page.waitForResponse('**/api/session/create')
+      await page.getByRole('button', { name: 'New session', exact: true }).last().click()
+      const response = await created
+      const body = await response.json() as { result: { ok: boolean; value: { sessionId: string } } }
+      expect(body.result.ok).toBe(true)
+      const id = body.result.value.sessionId
+      await page.locator(`[data-conversation-session="${id}"]`).waitFor()
+      await expect.poll(currentSession).toBe(id)
+      return id
+    }
+    const switchTo = async (id: string) => {
+      await page.locator(`[role="treeitem"][data-row-key$="${id}"]`).click()
+      await page.locator(`[data-conversation-session="${id}"]`).waitFor()
+    }
+    const sessionKnowledge = () =>
+      page.locator('[data-session-panel-section="knowledge-base"]')
+    const ensureSessionPanel = async () => {
+      if (await sessionKnowledge().isVisible()) return
+      const show = page.getByRole('button', { name: 'Session panel', exact: true })
+      if (await show.count() > 0) await show.click()
+      await sessionKnowledge().waitFor()
+    }
+    const seedCurrentSession = async (id: string, text: string) => {
+      const session = findSession(id)
+      if (session === undefined) throw new Error(`Session ${id} is not live`)
+      session.append('turn/start', { turn: 1 })
+      const user = session.append('user/message', createUserMessage({
+        content: [{ type: 'text', text }],
+        source: { kind: 'user' },
+      }), { surfaceOp: 'append' })
+      session.append('session/title', {
+        title: text,
+        messageSeqs: [user.seq],
+        source: { kind: 'fallback' },
+      })
+      session.append('step/start', { turn: 1, step: 1 })
+      session.append('assistant/message', {
+        stream: [],
+        turn: 1,
+        step: 1,
+        message: createAssistantMessage({
+          content: [{ type: 'text', text: 'Knowledge context seeded.' }],
+          source: { provider: 'deepseek-official', model: 'deepseek-v4-flash' },
+        }),
+      }, { surfaceOp: 'append' })
+      session.append('step/end', { turn: 1, step: 1 })
+      session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
+      await expect(scaffold.ctx.sessions.flush(session)).resolves.toBe(true)
+      await page.locator(`[role="treeitem"][data-row-key$="${id}"]`).waitFor()
+    }
 
-    await menu.getByRole('option').filter({ hasText: 'Knowledge' }).click()
-    const dialog = page.getByRole('dialog', { name: 'Select knowledge' })
-    await dialog.waitFor()
-    await dialog.getByText('Policies', { exact: true }).first().waitFor()
-    expect(await dialog.getByRole('checkbox').count()).toBe(2)
-    await dialog.getByRole('checkbox', { name: 'Refund policy', exact: true }).check()
-    await dialog.getByRole('checkbox', { name: 'Billing', exact: true }).check()
-    await dialog.getByRole('button', { name: 'Confirm', exact: true }).click()
-    await dialog.waitFor({ state: 'hidden' })
-    await page.getByText('2 knowledge bases selected', { exact: true }).waitFor()
+    const first = await currentSession()
+    expect(first).not.toBeNull()
+    await page.reload({ waitUntil: 'load' })
+    await page.locator('[data-knowledge-panel] iframe').waitFor()
+    expect(await page.locator('[data-knowledge-panel] h1').count()).toBe(0)
+    const managementFrame = page.frameLocator('[data-knowledge-panel] iframe')
+    await managementFrame.getByRole('heading', { name: 'Knowledge test workspace' }).waitFor()
+    await page.locator(`[role="treeitem"][data-row-key$="${first}"]`).click()
+    await page.locator(`[data-conversation-session="${first}"]`).waitFor()
 
+    await choose(['Refund policy', 'Billing'])
+    expect(await page.locator('[data-knowledge-binding]').count()).toBe(0)
     const bindings = scaffold.ctx.sessions.list()
       .flatMap(session => session.snapshotEvents())
       .filter(event => event.type === 'knowledge-base/binding-set')
     expect(bindings).toHaveLength(1)
     const spacesRequest = requests.find(request => request.url.startsWith('/v1/knowledge/spaces?'))
     expect(spacesRequest?.authorization).toBe(`Bearer ${API_KEY}`)
+    await seedCurrentSession(first!, 'First knowledge conversation')
+    await ensureSessionPanel()
+    await sessionKnowledge().getByText('2 knowledge bases selected', { exact: true }).waitFor()
 
-    await page.getByRole('button', { name: 'Knowledge', exact: true }).click()
+    const second = await createSession()
+    await choose(['Refund policy', 'Billing', 'Claims'])
+    await seedCurrentSession(second, 'Second knowledge conversation')
+    await ensureSessionPanel()
+    await sessionKnowledge().getByText('3 knowledge bases selected', { exact: true }).waitFor()
+    await switchTo(first!)
+    await ensureSessionPanel()
+    await sessionKnowledge().getByText('2 knowledge bases selected', { exact: true }).waitFor()
+    await page.reload({ waitUntil: 'load' })
     await page.locator('[data-knowledge-panel] iframe').waitFor()
-    const frame = page.frameLocator('[data-knowledge-panel] iframe')
-    await frame.getByRole('heading', { name: 'Knowledge test workspace' }).waitFor()
-  }, 60_000)
+    await page.locator(`[role="treeitem"][data-row-key$="${first}"]`).click()
+    await page.locator(`[data-conversation-session="${first}"]`).waitFor()
+    await ensureSessionPanel()
+    await sessionKnowledge().getByText('2 knowledge bases selected', { exact: true }).waitFor()
+
+    await choose(['Refund policy'])
+    await ensureSessionPanel()
+    await sessionKnowledge().getByText('1 knowledge bases selected', { exact: true }).waitFor()
+    await switchTo(second)
+    await ensureSessionPanel()
+    await sessionKnowledge().getByText('3 knowledge bases selected', { exact: true }).waitFor()
+    await sessionKnowledge().getByRole('button', { name: 'Manage knowledge selection' }).click()
+    await page.getByRole('dialog', { name: 'Select knowledge' }).waitFor()
+  }, 120_000)
 })

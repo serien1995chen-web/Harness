@@ -11,7 +11,7 @@ import { Config as ConfigSchema } from './config.ts'
 import type { Config } from './config.ts'
 import { KnowledgeBaseError, type KnowledgeBaseErrorCode } from './error.ts'
 import { KnowledgeBaseHttpClient } from './http.ts'
-import { extractKnowledgeQuestion, knowledgeContextMessage } from './prompt.ts'
+import { extractKnowledgeQuestion, knowledgeContextMessages } from './prompt.ts'
 import {
   bindRequestSchema,
   clearRequestSchema,
@@ -34,7 +34,10 @@ declare module '@deepseek-ai/cordis' {
 
 function requestError(error: unknown): RemoteError {
   if (error instanceof KnowledgeBaseError) {
-    return new RemoteError('knowledge-base/request-failed', error.message, { code: error.code })
+    return new RemoteError('knowledge-base/request-failed', error.message, {
+      code: error.code,
+      ...error.details,
+    })
   }
   return new RemoteError(
     'knowledge-base/request-failed',
@@ -99,14 +102,17 @@ export class KnowledgeBaseService extends TypertRemoteService {
         throw new KnowledgeBaseError(
           error instanceof Error ? error.message : 'Knowledge retrieval failed',
           code,
-          { cause: error },
+          {
+            cause: error,
+            ...(error instanceof KnowledgeBaseError ? { details: error.details } : {}),
+          },
         )
       }
       return {
         ...decision,
         messages: [
           ...decision.messages,
-          knowledgeContextMessage(retrieval),
+          ...knowledgeContextMessages(retrieval),
         ],
       }
     }, { prepend: true })

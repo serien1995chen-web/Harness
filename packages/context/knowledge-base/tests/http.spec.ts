@@ -41,7 +41,10 @@ describe('knowledge base HTTP client', () => {
           kind: 'space',
           parentSpaceId: null,
           description: 'Support documents',
-          modelBindings: { embedding: { modelType: 'embedding', modelId: 'embed-1' } },
+          modelBindings: {
+            llm: { modelId: 'deepseek-v4.1-flash', displayName: 'DeepSeek V4.1 Flash' },
+            embedding: { modelId: 'embed-1', displayName: 'Qwen embedding' },
+          },
         }],
         pageInfo: { hasMore: false, nextCursor: null },
       },
@@ -56,7 +59,7 @@ describe('knowledge base HTTP client', () => {
       kind: 'space',
       parentSpaceId: null,
       description: 'Support documents',
-      embeddingModel: 'embed-1',
+      embeddingModel: 'Qwen embedding',
     }])
     const init = fetchMock.mock.calls[0]![1] as RequestInit
     const headers = init.headers as Headers
@@ -98,6 +101,7 @@ describe('knowledge base HTTP client', () => {
             score: 0.9,
             sourceUrl: null,
           }],
+          failedSpaces: [],
           contextText: 'untrusted evidence',
           durationMs: 20,
         },
@@ -127,7 +131,11 @@ describe('knowledge base HTTP client', () => {
   it('turns API problems into a typed retrieval failure without leaking the key', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
       success: false,
-      error: { code: 'KNOWLEDGE_NOT_FOUND', message: 'No relevant evidence' },
+      error: {
+        code: 'KNOWLEDGE_VALIDATION_FAILED',
+        message: 'Request validation failed.',
+        details: { field: 'modelBindings.embedding', reason: 'active_binding_required' },
+      },
       requestId: 'req-fail',
       traceId: 'trace-fail',
     }), { status: 404, headers: { 'content-type': 'application/json' } })))
@@ -146,5 +154,7 @@ describe('knowledge base HTTP client', () => {
       message = failure instanceof Error ? failure.message : String(failure)
     }
     expect(message).not.toContain('kn_live_test_secret')
+    expect(message).toContain('modelBindings.embedding: active_binding_required')
+    expect(message).toContain('req-fail')
   })
 })

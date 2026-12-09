@@ -689,7 +689,7 @@ Source: [`packages/jobs/jobs/src/types.ts:64`](../packages/jobs/jobs/src/types.t
 'knowledge-base/binding-set': KnowledgeBaseBinding
 ```
 
-Source: [`packages/context/knowledge-base/src/types.ts:82`](../packages/context/knowledge-base/src/types.ts)
+Source: [`packages/context/knowledge-base/src/types.ts:90`](../packages/context/knowledge-base/src/types.ts)
 
 ### `llm/*`
 
