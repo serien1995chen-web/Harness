@@ -321,8 +321,8 @@ describe('WorkspaceBrowser', () => {
       useSessions: hook(sessionState([summary('current', 1)], { main: sid('current') })),
       useWorkspaces: hook(workspaceState([workspace('alpha', ['current'])])),
     })
-    fireEvent.click(screen.getByText('alpha'))
     const current = screen.getByText('current').closest('[role="treeitem"]')
+    expect(b.store.getSnapshot().groupExpansion).toEqual({ alpha: true })
     expect(current?.getAttribute('aria-selected')).toBe('false')
     fireEvent.click(screen.getByRole('button', { name: '搜索会话' }))
     const input = screen.getByPlaceholderText('搜索会话名称')

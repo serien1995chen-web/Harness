@@ -1,5 +1,5 @@
 ---
-description: "Knowledge-base selection dialog, Session-panel count, and embedded management workspace for the DeepSeek Harness Web GUI."
+description: "Single-column knowledge-base selection dialog, Session-panel count, and embedded management workspace for the DeepSeek Harness Web GUI."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-This Client plugin adds Knowledge to the composer's Add menu, manages a Session-scoped multi-select binding, reports its count in the Session panel, and hosts the independent knowledge management application in the default main panel. It uses the shared Harness modal, controls, theme tokens, and responsive behavior.
+This Client plugin adds Knowledge to the composer's Add menu, manages a Session-scoped multi-select binding, reports its count in the Session panel, and hosts the independent knowledge management application in the default main panel. Its single-column picker uses the shared Harness modal, controls, theme tokens, and responsive behavior.
 
 ## Table of Contents
 
@@ -23,11 +23,11 @@ This Client plugin adds Knowledge to the composer's Add menu, manages a Session-
 
 ## Use this package
 
-Mount the package beside `ui-commands`, `ui-conversation`, and `ui-session-panel`. Selecting Knowledge from the composer or the Session panel's Knowledge row opens a two-column picker. When credentials are configured, Harness initially opens the embedded management workspace; its Session panel reports the current count below Environment.
+Mount the package beside `ui-commands`, `ui-conversation`, and `ui-session-panel`. Selecting Knowledge from the composer or the Session panel's Knowledge row opens a single-column picker. When credentials are configured, Harness initially opens the embedded management workspace; its Session panel reports the current count below Environment.
 
 ### Interaction states
 
-The picker distinguishes loading, empty access, no search matches, save failure, selection limit, and saving. Folders show their parent path and indent their children; only Spaces have checkboxes. The selected list stays available while count labels are omitted. Closing or failing the save keeps the draft open. Ctrl, Cmd, and Shift key handling belongs to the native checkbox and modal controls.
+The picker distinguishes loading, empty access, no search matches, save failure, selection limit, and saving. Folders show their parent path and indent their children; only Spaces have checkboxes. Checking a Space selects it, and unchecking it removes it from the draft. Save failures and selection-limit feedback appear below the selection controls. Closing or failing the save keeps the draft open. Ctrl, Cmd, and Shift key handling belongs to the native checkbox and modal controls.
 
 ## Understand the implementation
 
