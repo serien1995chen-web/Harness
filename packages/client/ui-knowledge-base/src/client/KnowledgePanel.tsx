@@ -38,16 +38,6 @@ export function KnowledgePanel({ usePanel, refresh, t }: KnowledgePanelProps) {
   }
   return (
     <div className={css.page} data-knowledge-panel>
-      <header className={css.header}>
-        <h1>{t('panel.title')}</h1>
-        <Button
-          size="sm"
-          disabled={panel.url.length === 0}
-          onClick={() => { window.open(panel.url, '_blank', 'noopener,noreferrer') }}
-        >
-          {t('panel.openExternal')}
-        </Button>
-      </header>
       {panel.loading && <div className={css.state}>{t('panel.loading')}</div>}
       {!panel.loading && (panel.error || !panel.configured) && (
         <div className={css.state} role="alert">

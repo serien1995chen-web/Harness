@@ -4,7 +4,6 @@ import type { InjectFace } from '@deepseek-ai/dsh-client-ui-slots/client'
 import {
   Button,
   Checkbox,
-  IconCloseOutlineRegular,
   IconWarningOutlineRegular,
   Modal,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -32,11 +31,6 @@ export function KnowledgeDialog({
     [query, state.spaces],
   )
   const selectedSet = new Set(state.selected)
-  const byId = new Map(state.spaces.map(space => [space.id, space]))
-  const selected = state.selected.flatMap((id) => {
-    const space = byId.get(id)
-    return space === undefined ? [] : [space]
-  })
   const selectable = state.spaces.filter(space => space.kind === 'space')
   const allSelected = selectable.length > 0 && selectable.every(space => selectedSet.has(space.id))
   const failure = errorText()
@@ -46,13 +40,11 @@ export function KnowledgeDialog({
       open={state.open}
       title={t('dialog.title')}
       closeLabel={t('close')}
-      description={t('dialog.description')}
       onClose={dismiss}
       className={css.dialog as string}
       contentClassName={css.dialogContent as string}
       footer={(
         <div className={css.footer}>
-          <span className={css.count}>{t('dialog.selected', { count: selected.length })}</span>
           <div className={css.actions}>
             <Button disabled={state.saving} onClick={dismiss}>{t('dialog.cancel')}</Button>
             <Button
@@ -132,44 +124,17 @@ export function KnowledgeDialog({
             >
               {allSelected ? t('dialog.clearAll') : t('dialog.selectAll')}
             </Button>
-          </div>
-        </section>
-        <section className={css.selection} aria-label={t('dialog.selected', { count: selected.length })}>
-          <div className={css.selectionTitle}>{t('dialog.selected', { count: selected.length })}</div>
-          {selected.length === 0
-            ? (
-              <div className={css.emptySelection}>
-                <strong>{t('dialog.noSelection')}</strong>
-                <span>{t('dialog.noSelectionHint')}</span>
+            {state.error === 'save' && (
+              <div className={css.inlineError} role="alert">
+                <IconWarningOutlineRegular size={16} />
+                <span>{t('dialog.saveFailed')}</span>
+                {failure && <span className={css.errorDetail}>{failure}</span>}
               </div>
-            )
-            : (
-              <ul className={css.selectedList}>
-                {selected.map(space => (
-                  <li key={space.id}>
-                    <span>{space.name}</span>
-                    <button
-                      type="button"
-                      disabled={state.saving}
-                      aria-label={`${t('dock.clear')} ${space.name}`}
-                      onClick={() => { toggle(space.id, false, maxSpaces) }}
-                    >
-                      <IconCloseOutlineRegular size={14} />
-                    </button>
-                  </li>
-                ))}
-              </ul>
             )}
-          {state.error === 'save' && (
-            <div className={css.inlineError} role="alert">
-              <IconWarningOutlineRegular size={16} />
-              <span>{t('dialog.saveFailed')}</span>
-              {failure && <span className={css.errorDetail}>{failure}</span>}
-            </div>
-          )}
-          {state.selected.length >= maxSpaces && (
-            <div className={css.limit}>{t('dialog.limit', { count: maxSpaces })}</div>
-          )}
+            {state.selected.length >= maxSpaces && (
+              <div className={css.limit}>{t('dialog.limit', { count: maxSpaces })}</div>
+            )}
+          </div>
         </section>
       </div>
     </Modal>

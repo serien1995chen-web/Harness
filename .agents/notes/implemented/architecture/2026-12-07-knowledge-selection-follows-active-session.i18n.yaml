@@ -1,0 +1,19 @@
+# Bilingual-pair consistency record for 2026-12-07-knowledge-selection-follows-active-session.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-12-07-knowledge-selection-follows-active-session.md
+/agent-note-knowledge-selection-follows-the-active-session:
+  en: 6b1f39a79b1730ad
+  zh: 452a426fd8e73472
+/agent-note-knowledge-selection-follows-the-active-session/problem:
+  en: a6bc503b9e3f7f43
+  zh: 3387760b81d2240e
+/agent-note-knowledge-selection-follows-the-active-session/decision:
+  en: 72da99195860f86a
+  zh: 9219da6d5dab687c
+/agent-note-knowledge-selection-follows-the-active-session/alternatives-considered:
+  en: 9b608573701d51de
+  zh: 1a6fe478dee01910
+/agent-note-knowledge-selection-follows-the-active-session/consequences:
+  en: 4435e2e7a4348c56
+  zh: 1ffcd1cd09ffd31b

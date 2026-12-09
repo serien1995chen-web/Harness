@@ -4,8 +4,8 @@ import { createElement } from 'react'
 import type { KnowledgeBaseBinding, KnowledgeSpaceSummary } from '@deepseek-ai/dsh-knowledge-base/types'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { KnowledgeDialog } from '../src/client/KnowledgeDialog'
-import { KnowledgeDock } from '../src/client/KnowledgeDock'
 import { KnowledgePanel } from '../src/client/KnowledgePanel'
+import { KnowledgeSessionSection } from '../src/client/KnowledgeSessionSection'
 import { en } from '../src/client/locales'
 
 const spaces: KnowledgeSpaceSummary[] = [
@@ -37,6 +37,12 @@ const binding: KnowledgeBaseBinding = {
   spaceIds: ['space-a'],
   revision: 'revision-1',
   updatedAt: 1,
+}
+
+const twoSpaces: KnowledgeBaseBinding = {
+  spaceIds: ['space-a', 'space-b'],
+  revision: 'revision-2',
+  updatedAt: 2,
 }
 
 function translate(key: keyof typeof en, params: Record<string, string | number> = {}): string {
@@ -81,7 +87,44 @@ describe('knowledge picker components', () => {
     expect(retry).toHaveBeenCalledOnce()
   })
 
-  it('shows folder paths while exposing checkboxes only for Spaces', () => {
+  it('keeps selection in the catalog without a right pane', () => {
+    const state = {
+      open: true,
+      loading: false,
+      saving: false,
+      spaces,
+      selected: ['space-a'],
+      error: null,
+      ifRevision: null,
+    }
+    const props = {
+      useDialog: <T,>(select: (value: typeof state) => T): T => select(state),
+      dismiss: vi.fn(),
+      toggle: vi.fn(),
+      selectAll: vi.fn(),
+      confirm: vi.fn(async () => true),
+      retry: vi.fn(async () => {}),
+      maxSpaces: 20,
+      errorText: () => null,
+      t: translate,
+    }
+    render(createElement(KnowledgeDialog, props as never))
+    expect(screen.getAllByRole('checkbox')).toHaveLength(2)
+    expect(screen.getAllByText('Policies').length).toBeGreaterThan(0)
+    expect(screen.getByText('embedding-a')).toBeTruthy()
+    expect(screen.getByRole('checkbox', { name: 'Refund policy' })).toHaveProperty('checked', true)
+    expect(screen.getByRole('searchbox', { name: 'Search knowledge' })).toBeTruthy()
+    expect(screen.getAllByText('Root', { exact: true }).length).toBeGreaterThan(0)
+    expect(screen.getByRole('button', { name: 'Select all' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Confirm' })).toBeTruthy()
+    expect(screen.queryByRole('region', { name: 'Selected knowledge' })).toBeNull()
+    expect(screen.queryByText('No knowledge selected')).toBeNull()
+    expect(screen.queryByRole('button', { name: /Remove from selected knowledge/u })).toBeNull()
+    expect(screen.queryByText(/knowledge bases selected/u)).toBeNull()
+    expect(screen.queryByText(/saved for this chat/u)).toBeNull()
+  })
+
+  it('keeps the same single catalog when nothing is selected', () => {
     const state = {
       open: true,
       loading: false,
@@ -103,24 +146,83 @@ describe('knowledge picker components', () => {
       t: translate,
     }
     render(createElement(KnowledgeDialog, props as never))
-    expect(screen.getAllByRole('checkbox')).toHaveLength(2)
-    expect(screen.getAllByText('Policies').length).toBeGreaterThan(0)
-    expect(screen.getByText('embedding-a')).toBeTruthy()
+    expect(screen.getAllByRole('region')).toHaveLength(1)
+    expect(screen.getByRole('searchbox', { name: 'Search knowledge' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Select all' })).toBeTruthy()
+    expect(screen.queryByText('No knowledge selected')).toBeNull()
   })
 
-  it('keeps the failed clear action visible and retryable', async () => {
-    const clear = vi.fn(async () => { throw new Error('clear failed') })
+  it('keeps save failures and selection limits visible in the single catalog', () => {
+    const state = {
+      open: true,
+      loading: false,
+      saving: false,
+      spaces,
+      selected: ['space-a', 'space-b'],
+      error: 'save' as const,
+      ifRevision: null,
+    }
     const props = {
-      useBinding: <T,>(select: (value: KnowledgeBaseBinding | null) => T): T => select(binding),
-      open: vi.fn(),
-      clear,
+      useDialog: <T,>(select: (value: typeof state) => T): T => select(state),
+      dismiss: vi.fn(),
+      toggle: vi.fn(),
+      selectAll: vi.fn(),
+      confirm: vi.fn(async () => false),
+      retry: vi.fn(async () => {}),
+      maxSpaces: 2,
+      errorText: () => 'knowledge binding unavailable',
       t: translate,
     }
-    render(createElement(KnowledgeDock, props as never))
-    fireEvent.click(screen.getByRole('button', { name: 'Clear knowledge selection' }))
-    expect((await screen.findByRole('alert')).textContent)
-      .toContain('Could not clear the knowledge selection. Try again.')
-    expect(clear).toHaveBeenCalledWith('revision-1')
+    render(createElement(KnowledgeDialog, props as never))
+    expect(screen.getByRole('alert').textContent).toContain('knowledge binding unavailable')
+    expect(screen.getByText('Select at most 2 knowledge bases')).toBeTruthy()
+    expect(screen.queryByRole('region', { name: 'Selected knowledge' })).toBeNull()
+  })
+
+  it('shows zero selected knowledge and opens the picker from the Session panel', () => {
+    const open = vi.fn()
+    const dismissOverlay = vi.fn()
+    const props = {
+      useBinding: <T,>(select: (value: KnowledgeBaseBinding | null) => T): T => select(null),
+      open,
+      presentation: 'docked' as const,
+      dismissOverlay,
+      t: translate,
+    }
+    render(createElement(KnowledgeSessionSection, props as never))
+    expect(screen.getByText('0 knowledge bases selected')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Manage knowledge selection' }))
+    expect(open).toHaveBeenCalledOnce()
+    expect(dismissOverlay).not.toHaveBeenCalled()
+  })
+
+  it('closes an overlay Session panel before opening the picker', () => {
+    const open = vi.fn()
+    const dismissOverlay = vi.fn()
+    const props = {
+      useBinding: <T,>(select: (value: KnowledgeBaseBinding | null) => T): T => select(binding),
+      open,
+      presentation: 'overlay' as const,
+      dismissOverlay,
+      t: translate,
+    }
+    render(createElement(KnowledgeSessionSection, props as never))
+    expect(screen.getByText('1 knowledge bases selected')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Manage knowledge selection' }))
+    expect(dismissOverlay).toHaveBeenCalledOnce()
+    expect(open).toHaveBeenCalledOnce()
+  })
+
+  it('shows the actual count for multiple selected knowledge bases', () => {
+    const props = {
+      useBinding: <T,>(select: (value: KnowledgeBaseBinding | null) => T): T => select(twoSpaces),
+      open: vi.fn(),
+      presentation: 'docked' as const,
+      dismissOverlay: vi.fn(),
+      t: translate,
+    }
+    render(createElement(KnowledgeSessionSection, props as never))
+    expect(screen.getByText('2 knowledge bases selected')).toBeTruthy()
   })
 })
 
@@ -140,6 +242,8 @@ describe('knowledge management panel', () => {
       t: translate,
     }
     render(createElement(KnowledgePanel, props as never))
+    expect(screen.queryByRole('heading', { name: 'Knowledge' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Open in new window' })).toBeNull()
     expect(screen.getByRole('status').textContent)
       .toContain('Loading the knowledge management workspace…')
     const frame = document.querySelector('iframe')

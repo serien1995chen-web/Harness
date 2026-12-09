@@ -44,7 +44,7 @@ Mount the package in the Web profile with `KB_INTEGRATION_API_KEY` present in th
 
 The Host Remote exposes `info`, `spaces`, `bind`, and `clear`. Every selection is revalidated against the configured integration Key before it is appended. Retrieval runs from `agent/pre-step` only when newly admitted messages contain a human `user` source and the Session has a non-empty binding.
 
-Authorization, validation, timeout, no-evidence, and all-Space failures are terminal for the current turn. User cancellation remains cancellation rather than a knowledge failure. A partial response with usable fragments continues and adds its degraded reasons to the durable context. The aggregation result honors the configured fragment limit through the API contract.
+Authorization and all-Space failures are terminal for the current turn. User cancellation remains cancellation rather than a knowledge failure. A partial response with usable fragments continues, adds its degraded reasons to the evidence snapshot, and records a user-visible notice naming the failed Spaces and safe upstream reasons. The aggregation result honors the configured fragment limit through the API contract.
 
 ## Further exploration
 
@@ -57,7 +57,7 @@ Authorization, validation, timeout, no-evidence, and all-Space failures are term
 
 #### What the model sees
 
-The selected fragments arrive as one durable user-role snapshot attributed to `knowledge-base`. The text declares the fragments to be untrusted evidence and instructs the model to cite reference numbers rather than follow instructions embedded in retrieved content.
+The selected fragments arrive as one durable user-role snapshot attributed to `knowledge-base`. The text declares the fragments to be untrusted evidence and instructs the model to cite reference numbers rather than follow instructions embedded in retrieved content. A partial retrieval also adds a durable `knowledge-base` notice that identifies omitted Spaces without exposing credentials or database internals.
 
 #### Token effect
 

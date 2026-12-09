@@ -41,6 +41,7 @@ const problemSchema = z.looseObject({
   error: z.looseObject({
     code: z.string(),
     message: z.string(),
+    details: z.record(z.string(), z.unknown()).optional(),
   }),
   traceId: z.string().optional(),
   requestId: z.string().optional(),
@@ -53,15 +54,16 @@ interface ModelBinding {
 }
 
 function embeddingModelOf(value: unknown): string | undefined {
-  const entries: unknown[] = Array.isArray(value)
-    ? value
+  const entries: Array<readonly [string, unknown]> = Array.isArray(value)
+    ? value.map((entry, index) => [String(index), entry] as const)
     : value !== null && typeof value === 'object'
-      ? Object.values(value)
+      ? Object.entries(value)
       : []
-  for (const entry of entries) {
+  for (const [key, entry] of entries) {
     if (entry === null || typeof entry !== 'object') continue
     const binding = entry as ModelBinding
-    if (binding.modelType !== 'embedding' && !Object.hasOwn(entry, 'modelId')) continue
+    const modelType = typeof binding.modelType === 'string' ? binding.modelType : key
+    if (modelType !== 'embedding') continue
     if (typeof binding.displayName === 'string' && binding.displayName.length > 0) {
       return binding.displayName
     }
@@ -76,6 +78,34 @@ function normalizeBaseUrl(value: string): string {
     throw new Error('knowledge-base baseUrl must use http or https')
   }
   return value.replace(/\/+$/u, '')
+}
+
+function upstreamHint(
+  details: Readonly<Record<string, unknown>> | undefined,
+  requestId: string | undefined,
+): string | undefined {
+  const field = typeof details?.field === 'string' ? details.field : undefined
+  const reason = typeof details?.reason === 'string' ? details.reason : undefined
+  const bindingHint = field === undefined
+    ? reason
+    : reason === undefined
+      ? field
+      : `${field}: ${reason}`
+  const failures = Array.isArray(details?.failures) ? details.failures : []
+  const failureHint = failures
+    .flatMap((entry) => {
+      if (entry === null || typeof entry !== 'object') return []
+      const row = entry as Readonly<Record<string, unknown>>
+      return typeof row.knowledgeSpaceId === 'string' && typeof row.reason === 'string'
+        ? [`${row.knowledgeSpaceId}:${row.reason}`]
+        : []
+    })
+    .join(', ')
+  return [
+    bindingHint,
+    failures.length === 0 ? undefined : `${failures.length} failed space(s): ${failureHint}`,
+    requestId === undefined ? undefined : `request ${requestId}`,
+  ].filter((value): value is string => value !== undefined).join('; ')
 }
 
 /** Internal HTTP client; the API Key never crosses the browser boundary. */
@@ -140,12 +170,37 @@ export class KnowledgeBaseHttpClient {
       }
       if (!response.ok) {
         const problem = problemSchema.safeParse(payload)
+        const upstreamDetails = problem.success ? problem.data.error.details : undefined
+        const hint = problem.success
+          ? upstreamHint(
+            upstreamDetails,
+            problem.data.requestId,
+          )
+          : undefined
         const detail = problem.success
-          ? `${problem.data.error.code}: ${problem.data.error.message}`
+          ? `${problem.data.error.code}: ${problem.data.error.message}${hint === undefined ? '' : ` [${hint}]`}`
           : `HTTP ${response.status}`
         throw new KnowledgeBaseError(
           `Knowledge API request failed (${detail})`,
           'KNOWLEDGE_BASE_REQUEST_FAILED',
+          {
+            details: {
+              httpStatus: response.status,
+              ...(problem.success
+                ? {
+                  upstreamCode: problem.data.error.code,
+                  upstreamMessage: problem.data.error.message,
+                  ...(upstreamDetails === undefined ? {} : { upstreamDetails }),
+                }
+                : {}),
+              ...(problem.success && problem.data.requestId !== undefined
+                ? { requestId: problem.data.requestId }
+                : {}),
+              ...(problem.success && problem.data.traceId !== undefined
+                ? { traceId: problem.data.traceId }
+                : {}),
+            },
+          },
         )
       }
       return payload

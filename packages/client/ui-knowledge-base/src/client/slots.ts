@@ -19,11 +19,10 @@ export interface KnowledgeDialogInjected {
   readonly spaces: readonly KnowledgeSpaceSummary[]
 }
 
-/** Actions and binding state injected into the composer knowledge strip. */
-export interface KnowledgeDockInjected {
+/** Knowledge count and picker action injected into the Session panel. */
+export interface KnowledgeSessionSectionInjected {
   readonly hooks: { readonly binding: HostObservable<KnowledgeBaseBinding | null> }
   readonly open: () => void
-  readonly clear: (ifRevision: string) => Promise<void>
 }
 
 /** Actions and panel state injected into the embedded management page. */
