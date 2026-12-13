@@ -241,20 +241,25 @@ export class KnowledgeBaseService extends TypertRemoteService {
     parentOrigin: string,
   ): Promise<string> {
     const identity = await this.accountIdentity()
+    const secret = await resolveCredentialRef(this.ctx, this.bridgeSecretRef)
+    const base = new URL(target === 'team' ? this.config.teamUiUrl : this.config.uiUrl)
+    if (secret === undefined) {
+      const key = await resolveCredentialRef(this.ctx, this.keyRef)
+      if (key === undefined) {
+        throw new KnowledgeBaseError(
+          `Knowledge credential ${this.config.apiKeyEnv} is not configured`,
+          'KNOWLEDGE_BASE_NOT_CONFIGURED',
+        )
+      }
+      if (target === 'team') base.searchParams.set('teamId', teamId)
+      return base.href
+    }
     if (identity === null) {
       throw new KnowledgeBaseError(
         'Sign in with a DeepSeek account before opening this workspace',
         'KNOWLEDGE_BASE_ACCOUNT_REQUIRED',
       )
     }
-    const secret = await resolveCredentialRef(this.ctx, this.bridgeSecretRef)
-    if (secret === undefined) {
-      throw new KnowledgeBaseError(
-        `Knowledge bridge credential ${this.config.bridgeSecretEnv} is not configured`,
-        'KNOWLEDGE_BASE_BRIDGE_NOT_CONFIGURED',
-      )
-    }
-    const base = new URL(target === 'team' ? this.config.teamUiUrl : this.config.uiUrl)
     const url = new URL('/api/auth/dsh/launch', base)
     url.searchParams.set('target', target)
     url.searchParams.set('ticket', signDshAssertion({

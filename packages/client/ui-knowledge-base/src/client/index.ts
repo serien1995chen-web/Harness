@@ -76,10 +76,8 @@ export const inject = [
  */
 export function apply(ctx: ClientContext): void {
   const t = ctx.locale.bind(NS)
-  ctx.effect(
-    () => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }),
-    'knowledge-base: dictionaries',
-  )
+  const localeDictionaries = { zh, en, ja, es, fr, de, ru, pt }
+  ctx.effect(() => ctx.locale.register(NS, localeDictionaries), 'knowledge-base: dictionaries')
 
   const bindingSource = (sessionId: SessionId): HostObservable<KnowledgeBaseBinding | null> => {
     const face = ctx.sessions.binding(sessionId)?.session.projections.faceOf('knowledgeBaseBinding')

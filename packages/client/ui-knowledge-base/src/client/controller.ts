@@ -80,6 +80,16 @@ export class KnowledgeDialogController implements HostObservable<KnowledgeDialog
     for (const listener of this.listeners) listener()
   }
 
+  private settleLoadFailure(pending: AbortController, error: unknown): void {
+    if (this.pending !== pending || this.disposed || pending.signal.aborted) return
+    this.error = failureText(error, 'knowledge-base/load-failed')
+    this.publish({ ...this.state, loading: false, error: 'load' })
+  }
+
+  private releasePending(pending: AbortController): void {
+    if (this.pending === pending) this.pending = undefined
+  }
+
   /**
    * Open a fresh draft seeded from the committed binding.
    * @returns nothing.
@@ -261,11 +271,9 @@ export class KnowledgeDialogController implements HostObservable<KnowledgeDialog
         error: null,
       })
     } catch (error) {
-      if (this.pending !== pending || this.disposed || pending.signal.aborted) return
-      this.error = failureText(error, 'knowledge-base/load-failed')
-      this.publish({ ...this.state, loading: false, error: 'load' })
+      this.settleLoadFailure(pending, error)
     } finally {
-      if (this.pending === pending) this.pending = undefined
+      this.releasePending(pending)
     }
   }
 
@@ -301,11 +309,9 @@ export class KnowledgeDialogController implements HostObservable<KnowledgeDialog
         error: null,
       })
     } catch (error) {
-      if (this.pending !== pending || this.disposed || pending.signal.aborted) return
-      this.error = failureText(error, 'knowledge-base/load-failed')
-      this.publish({ ...this.state, loading: false, error: 'load' })
+      this.settleLoadFailure(pending, error)
     } finally {
-      if (this.pending === pending) this.pending = undefined
+      this.releasePending(pending)
     }
   }
 

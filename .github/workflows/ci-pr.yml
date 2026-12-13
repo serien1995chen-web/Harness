@@ -130,11 +130,16 @@ jobs:
         run: pnpm run build:artifacts
       - name: Install focused browser
         run: pnpm --filter @deepseek-ai/dsh-web-frontend exec playwright install --with-deps chromium
+      - name: Client plugin lifecycle browser tests
+        run: >-
+          pnpm exec vitest run --config vitest.web.config.ts
+          --project web-serial
+          apps/web/tests/client-plugin-live.e2e.ts
       - name: Knowledge-base browser tests
         run: >-
           pnpm exec vitest run --config vitest.web.config.ts
+          --project web
           apps/web/tests/knowledge-base.e2e.ts
-          apps/web/tests/client-plugin-live.e2e.ts
 
   docs:
     name: docs

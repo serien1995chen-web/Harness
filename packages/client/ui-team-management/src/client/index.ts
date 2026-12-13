@@ -35,13 +35,18 @@ export const inject = [
   'theme',
 ]
 
+function registerTeamManagementDictionaries(ctx: ClientContext): void {
+  const dictionaries = { zh, en, ja, es, fr, de, ru, pt }
+  ctx.effect(
+    () => ctx.locale.register(NS, dictionaries),
+    'team-management: dictionaries',
+  )
+}
+
 /** Register the embedded team-management panel below Knowledge. */
 export function apply(ctx: ClientContext): void {
   const t = ctx.locale.bind(NS)
-  ctx.effect(
-    () => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }),
-    'team-management: dictionaries',
-  )
+  registerTeamManagementDictionaries(ctx)
 
   ctx.slots.inject('main', () => ctx.slots.register({
     name: 'main',

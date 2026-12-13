@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { chromium } from 'playwright'
 import { createAssistantMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
 import { launchWebScaffold, type WebScaffold } from './scaffold.ts'
-import { connectFreshWorkspace, newEnglishPage } from './support.ts'
+import { connectFreshWorkspace, newEnglishPage, revealNavigationDrawer } from './support.ts'
 
 const API_KEY = 'kn_live_knowledge_e2e_private_key'
 
@@ -38,6 +38,7 @@ describe('knowledge-base Web integration', () => {
     baseUrl: process.env.KB_INTEGRATION_BASE_URL,
     uiUrl: process.env.KB_INTEGRATION_UI_URL,
     workspaceId: process.env.KB_INTEGRATION_WORKSPACE_ID,
+    bridgeSecret: process.env.KB_DSH_BRIDGE_SECRET,
   }
 
   beforeAll(async () => {
@@ -45,6 +46,17 @@ describe('knowledge-base Web integration', () => {
       const method = request.method ?? 'GET'
       const url = request.url ?? '/'
       requests.push({ method, url, authorization: request.headers.authorization })
+      if (url === '/v1/knowledge/teams') {
+        json(response, 200, envelope({
+          items: [{
+            teamId: 'workspace-knowledge-e2e',
+            name: 'Knowledge test workspace',
+            status: 'active',
+          }],
+          invitations: [],
+        }))
+        return
+      }
       if (url.startsWith('/v1/knowledge/spaces?')) {
         json(response, 200, envelope({
           items: [
@@ -116,6 +128,7 @@ describe('knowledge-base Web integration', () => {
     process.env.KB_INTEGRATION_BASE_URL = baseUrl
     process.env.KB_INTEGRATION_UI_URL = `${baseUrl}/dataset/list`
     process.env.KB_INTEGRATION_WORKSPACE_ID = 'workspace-knowledge-e2e'
+    process.env.KB_DSH_BRIDGE_SECRET = ''
     scaffold = await launchWebScaffold()
     browser = await chromium.launch()
     page = await newEnglishPage(browser)
@@ -141,9 +154,11 @@ describe('knowledge-base Web integration', () => {
     else process.env.KB_INTEGRATION_UI_URL = originals.uiUrl
     if (originals.workspaceId === undefined) delete process.env.KB_INTEGRATION_WORKSPACE_ID
     else process.env.KB_INTEGRATION_WORKSPACE_ID = originals.workspaceId
+    if (originals.bridgeSecret === undefined) delete process.env.KB_DSH_BRIDGE_SECRET
+    else process.env.KB_DSH_BRIDGE_SECRET = originals.bridgeSecret
   })
 
-  it('opens Knowledge by default and keeps multi-Space counts in each Session panel', async () => {
+  it('opens the Knowledge workspace and keeps multi-Space counts in each Session panel', async () => {
     const currentSession = () => page.evaluate(() => {
       const stored = localStorage.getItem('dsh.sessions.current')
       return stored === null ? null : (JSON.parse(stored) as { sessionId: string }).sessionId
@@ -215,6 +230,23 @@ describe('knowledge-base Web integration', () => {
       if (await show.count() > 0) await show.click()
       await sessionKnowledge().waitFor()
     }
+    const openKnowledge = async () => {
+      await revealNavigationDrawer(page, 'en')
+      await page.getByRole('button', { name: 'Knowledge', exact: true }).click()
+      const panel = page.locator('[data-knowledge-panel]')
+      await panel.waitFor()
+      const frame = panel.locator('iframe')
+      await Promise.race([
+        frame.waitFor({ timeout: 30_000 }),
+        panel.getByRole('alert').waitFor({ timeout: 30_000 }),
+      ])
+      if (await frame.count() === 0) {
+        throw new Error(
+          `Knowledge panel did not mount: ${await panel.innerText()} requests=${JSON.stringify(requests)}`,
+        )
+      }
+      await frame.waitFor()
+    }
     const seedCurrentSession = async (id: string, text: string) => {
       const session = findSession(id)
       if (session === undefined) throw new Error(`Session ${id} is not live`)
@@ -246,8 +278,9 @@ describe('knowledge-base Web integration', () => {
 
     const first = await currentSession()
     expect(first).not.toBeNull()
+    await openKnowledge()
     await page.reload({ waitUntil: 'load' })
-    await page.locator('[data-knowledge-panel] iframe').waitFor()
+    await openKnowledge()
     expect(await page.locator('[data-knowledge-panel] h1').count()).toBe(0)
     const managementFrame = page.frameLocator('[data-knowledge-panel] iframe')
     await managementFrame.getByRole('heading', { name: 'Knowledge test workspace' }).waitFor()
@@ -275,7 +308,7 @@ describe('knowledge-base Web integration', () => {
     await ensureSessionPanel()
     await sessionKnowledge().getByText('2 knowledge bases selected', { exact: true }).waitFor()
     await page.reload({ waitUntil: 'load' })
-    await page.locator('[data-knowledge-panel] iframe').waitFor()
+    await openKnowledge()
     await page.locator(`[role="treeitem"][data-row-key$="${first}"]`).click()
     await page.locator(`[data-conversation-session="${first}"]`).waitFor()
     await ensureSessionPanel()
