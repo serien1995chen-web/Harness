@@ -17,6 +17,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import type {} from '@deepseek-ai/dsh-client-ui-slots/client'
+import type {} from '@deepseek-ai/dsh-client-ui-theme/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session-panel/client'
 import { IconDatabaseOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -66,7 +67,7 @@ export const inject = [
   'locale',
   'commandUi',
   'uiSession',
-  'layout',
+  'theme',
 ]
 
 /**
@@ -142,6 +143,7 @@ export function apply(ctx: ClientContext): void {
         open: () => { dialog.open() },
         dismiss: () => { dialog.dismiss() },
         toggle: (spaceId, selected, maxSpaces) => { dialog.toggle(spaceId, selected, maxSpaces) },
+        selectTeam: teamId => dialog.selectTeam(teamId),
         selectAll: (maxSpaces) => { dialog.selectAll(maxSpaces) },
         confirm: () => dialog.confirm(),
         retry: () => dialog.retry(),
@@ -167,29 +169,17 @@ export function apply(ctx: ClientContext): void {
     },
   }, KnowledgeSessionSection))
 
-  ctx.slots.inject('main', () => {
-    const dispose = ctx.slots.register({
-      name: 'main',
-      key: PANEL_ID,
-      locale: NS,
-      inject: (): KnowledgePanelInjected => {
-        void panel.refresh()
-        return {
-          hooks: { panel },
-          refresh: () => panel.refresh(),
-        }
-      },
-    }, KnowledgePanel)
-    const navigation = ctx.layout.beginNavigation()
-    void panel.refresh()
-    queueMicrotask(() => {
-      if (!navigation.aborted) ctx.layout.selectPanel(PANEL_ID)
-    })
-    return () => {
-      ctx.layout.beginNavigation()
-      dispose()
-    }
-  })
+  ctx.slots.inject('main', () => ctx.slots.register({
+    name: 'main',
+    key: PANEL_ID,
+    locale: NS,
+    inject: (): KnowledgePanelInjected => {
+      return {
+        hooks: { panel },
+        refresh: () => panel.refresh(),
+      }
+    },
+  }, KnowledgePanel))
 
   ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
     name: 'sidebar.panellist',

@@ -17,6 +17,25 @@
   border-radius: var(--dsw-radius-lg);
 }
 
+.teamPicker {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 10px;
+  color: var(--dsw-alias-label-secondary);
+  font: var(--dsw-alias-font-body-small);
+}
+
+.teamPicker select {
+  min-height: 36px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-bg-secondary);
+  box-shadow: var(--dsw-elevation-soft);
+  font: inherit;
+}
+
 .catalog {
   display: flex;
   flex: 1;

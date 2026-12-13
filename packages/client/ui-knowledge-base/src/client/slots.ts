@@ -11,6 +11,7 @@ export interface KnowledgeDialogInjected {
   readonly open: () => void
   readonly dismiss: () => void
   readonly toggle: (spaceId: string, selected: boolean, maxSpaces: number) => void
+  readonly selectTeam: (teamId: string) => Promise<void>
   readonly selectAll: (maxSpaces: number) => void
   readonly confirm: () => Promise<boolean>
   readonly retry: () => Promise<void>

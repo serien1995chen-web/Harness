@@ -24,14 +24,16 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-在 Web Profile 中挂载本包，并确保 Host 凭据提供器存在 `KB_INTEGRATION_API_KEY`。该 API Key 至少需要 `knowledge:read` 和 `knowledge:search`；可使用 `KB_INTEGRATION_SPACE_IDS` 限制访问空间。
+在 Web Profile 中挂载本包，并配置 `KB_DSH_BRIDGE_SECRET`。交互式浏览器与检索使用当前 DeepSeek 账号签发短时 HMAC 声明；`KB_INTEGRATION_API_KEY` 仅保留给显式 headless 或自动化部署。
 
 | 字段 | 默认值 | 含义 |
 |---|---|---|
 | `baseUrl` | `http://127.0.0.1:3010` | 知识库 API 地址 |
 | `uiUrl` | `http://127.0.0.1:3010/dataset/list` | 客户端嵌入的管理工作台 |
+| `teamUiUrl` | `http://127.0.0.1:3010/team` | 客户端嵌入的团队管理工作台 |
 | `workspaceId` | `ws_compose_local` | `X-Workspace-Id` |
 | `apiKeyEnv` | `KB_INTEGRATION_API_KEY` | 每次请求解析的凭据引用 |
+| `bridgeSecretEnv` | `KB_DSH_BRIDGE_SECRET` | DSH 账号身份声明的共享签名密钥 |
 | `maxFragments` | `8` | 单个模型步骤最多片段数 |
 | `tokenBudget` | `4000` | 检索 token 预算 |
 | `maxSpaces` | `20` | 单会话最多知识库数 |
@@ -44,7 +46,9 @@ kind: "package-reference"
 <a id="understand-the-implementation"></a>
 ## 理解实现
 
-Host Remote 提供 `info`、`spaces`、`bind` 和 `clear`。每次确认选择前都会使用集成 Key 重新校验空间权限。只有当前步骤新接纳了来源为 `user` 的人类消息，并且当前会话存在绑定时，`agent/pre-step` 才会调用检索。
+Host Remote 提供 `info`、`teams`、`open`、`spaces`、`bind` 和 `clear`。`open` 为已登录 DeepSeek 账号生成短时、一次性的浏览器交接 URL，并在票据中签署预期的父页面 origin；打开待邀请时只携带不透明 invitationId，不向客户端插件暴露一次性邀请密钥。没有 active 团队成员关系的账号首次获取团队列表时会创建一个确定性的个人团队。每次确认选择前都会以当前 DSH 账号重新校验空间权限。只有当前步骤新接纳了来源为 `user` 的人类消息，并且当前会话存在绑定时，`agent/pre-step` 才会调用检索。
+
+既有团队不会因为普通启动而自动增加成员。非成员只有在签名账号、团队、邀请和有效期全部匹配时才能进入待邀请状态；接受后由知识库平台将 console session 升级为正式成员会话。
 
 鉴权失败和全部空间失败会终止当前轮次；用户取消保持为取消，不会伪装成知识库失败。若部分空间降级但仍有有效片段，则继续，把降级原因加入证据快照，并记录一条用户可见的 notice，标明失败空间与安全的上游原因。聚合结果按 API 合同使用配置的片段上限。
 
@@ -74,7 +78,7 @@ Host Remote 提供 `info`、`spaces`、`bind` 和 `clear`。每次确认选择�
 <a id="known-limitations-and-deferred-work"></a>
 ## 已知限制
 
-- Harness Web 当前是单 owner 主体。知识库可见性由部署级集成 API Key 执行，而不是逐个登录用户。
+- 团队与 ACL 业务仍由知识库平台拥有；Harness 只负责桥接当前 DeepSeek 账号、团队上下文和启动票据。
 
 ### 开发备注
 

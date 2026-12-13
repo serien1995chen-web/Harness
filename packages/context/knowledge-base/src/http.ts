@@ -1,11 +1,11 @@
 import { createHash } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
-import { credentialRef, resolveCredentialRef } from '@deepseek-ai/dsh-credentials'
 import { z } from 'zod'
 import type { Config } from './config.ts'
 import { KnowledgeBaseError } from './error.ts'
 import { retrievalSchema, spaceSummarySchema } from './schema.ts'
 import type { KnowledgeRetrieval, KnowledgeSpaceSummary } from './types.ts'
+import type { KnowledgeTeamSummary } from './types.ts'
 
 const pageInfoSchema = z.object({
   nextCursor: z.string().nullable(),
@@ -86,6 +86,7 @@ function upstreamHint(
 ): string | undefined {
   const field = typeof details?.field === 'string' ? details.field : undefined
   const reason = typeof details?.reason === 'string' ? details.reason : undefined
+  const stage = typeof details?.stage === 'string' ? details.stage : undefined
   const bindingHint = field === undefined
     ? reason
     : reason === undefined
@@ -102,6 +103,7 @@ function upstreamHint(
     })
     .join(', ')
   return [
+    stage === undefined ? undefined : `stage: ${stage}`,
     bindingHint,
     failures.length === 0 ? undefined : `${failures.length} failed space(s): ${failureHint}`,
     requestId === undefined ? undefined : `request ${requestId}`,
@@ -111,34 +113,23 @@ function upstreamHint(
 /** Internal HTTP client; the API Key never crosses the browser boundary. */
 export class KnowledgeBaseHttpClient {
   private readonly baseUrl: string
-  private readonly credential
 
-  constructor(
-    private readonly ctx: Context,
-    private readonly config: Config,
-  ) {
-    this.baseUrl = normalizeBaseUrl(config.baseUrl)
-    this.credential = credentialRef(config.apiKeyEnv)
+  constructor(config: Config)
+  constructor(ctx: Context, config: Config)
+  constructor(first: Context | Config, second?: Config) {
+    this.config = second ?? first as Config
+    this.baseUrl = normalizeBaseUrl(this.config.baseUrl)
   }
 
-  private async key(): Promise<string> {
-    const value = await resolveCredentialRef(this.ctx, this.credential)
-    if (value === undefined) {
-      throw new KnowledgeBaseError(
-        `Knowledge integration credential ${this.config.apiKeyEnv} is not configured`,
-        'KNOWLEDGE_BASE_NOT_CONFIGURED',
-      )
-    }
-    return value
-  }
+  private readonly config: Config
 
   private async request(
     path: string,
     init: RequestInit,
     signal: AbortSignal,
+    auth: { readonly authorization: string; readonly workspaceId: string },
     idempotencyKey?: string,
   ): Promise<unknown> {
-    const key = await this.key()
     const controller = new AbortController()
     const abort = (): void => { controller.abort(signal.reason) }
     if (signal.aborted) abort()
@@ -149,8 +140,8 @@ export class KnowledgeBaseHttpClient {
     try {
       const headers = new Headers(init.headers)
       headers.set('accept', 'application/json')
-      headers.set('authorization', `Bearer ${key}`)
-      headers.set('x-workspace-id', this.config.workspaceId)
+      headers.set('authorization', auth.authorization)
+      headers.set('x-workspace-id', auth.workspaceId)
       if (idempotencyKey !== undefined) headers.set('idempotency-key', idempotencyKey)
       const response = await fetch(`${this.baseUrl}${path}`, {
         ...init,
@@ -229,7 +220,11 @@ export class KnowledgeBaseHttpClient {
    * @param signal - caller cancellation for the complete pagination pass.
    * @returns normalized accessible folders and Spaces.
    */
-  async listSpaces(signal: AbortSignal): Promise<KnowledgeSpaceSummary[]> {
+  async listSpaces(
+    teamId: string,
+    signal: AbortSignal,
+    auth: { readonly authorization: string; readonly workspaceId: string },
+  ): Promise<KnowledgeSpaceSummary[]> {
     const spaces: KnowledgeSpaceSummary[] = []
     let cursor: string | undefined
     for (let page = 0; page < 100; page += 1) {
@@ -237,7 +232,7 @@ export class KnowledgeBaseHttpClient {
       if (cursor !== undefined) query.set('cursor', cursor)
       const raw = await this.request(`/v1/knowledge/spaces?${query.toString()}`, {
         method: 'GET',
-      }, signal)
+      }, signal, { ...auth, workspaceId: teamId })
       const parsed = spacePageSchema.safeParse(raw)
       if (!parsed.success) {
         throw new KnowledgeBaseError(
@@ -277,6 +272,7 @@ export class KnowledgeBaseHttpClient {
    * @param query - human question extracted from the admitted user message.
    * @param spaceIds - selected knowledge Spaces.
    * @param requestId - stable step request identity used for idempotency.
+   * @param teamId - owning team for the selected Spaces.
    * @param signal - caller cancellation for the retrieval request.
    * @returns validated fragments and prompt-ready untrusted context.
    */
@@ -284,7 +280,9 @@ export class KnowledgeBaseHttpClient {
     query: string,
     spaceIds: readonly string[],
     requestId: string,
+    teamId: string,
     signal: AbortSignal,
+    auth: { readonly authorization: string; readonly workspaceId: string },
   ): Promise<KnowledgeRetrieval> {
     const idempotencyKey = `kb-chat-${createHash('sha256')
       .update(`${requestId}\0${spaceIds.join(',')}\0${query}`)
@@ -304,7 +302,7 @@ export class KnowledgeBaseHttpClient {
         similarity: 0.2,
         usingRerank: false,
       }),
-    }, signal, idempotencyKey)
+    }, signal, { ...auth, workspaceId: teamId }, idempotencyKey)
     const parsed = retrievalEnvelopeSchema.safeParse(raw)
     if (!parsed.success) {
       throw new KnowledgeBaseError(
@@ -314,5 +312,63 @@ export class KnowledgeBaseHttpClient {
       )
     }
     return parsed.data.data
+  }
+
+  /**
+   * List the current account's active teams and pending invitations.
+   * @param teamId - configured team used only as the assertion workspace header.
+   * @param signal - caller cancellation.
+   * @param auth - Host-owned authorization header.
+   * @returns normalized memberships and invitations.
+   */
+  async listTeams(
+    teamId: string,
+    signal: AbortSignal,
+    auth: { readonly authorization: string; readonly workspaceId: string },
+  ): Promise<{ teams: readonly KnowledgeTeamSummary[]; invitations: readonly KnowledgeTeamSummary[] }> {
+    const raw = await this.request('/v1/knowledge/teams', {
+      method: 'GET',
+    }, signal, { ...auth, workspaceId: teamId })
+    const parsed = z.looseObject({
+      success: z.literal(true),
+      data: z.object({
+        items: z.array(z.looseObject({
+          teamId: z.string().min(1),
+          name: z.string().min(1),
+          ownerMemberId: z.string().optional(),
+          memberId: z.string().optional(),
+          status: z.string().optional(),
+        })),
+        invitations: z.array(z.looseObject({
+          invitationId: z.string().min(1),
+          teamId: z.string().min(1),
+          teamName: z.string().min(1),
+          expiresAt: z.string().min(1),
+        })),
+      }).strict(),
+    }).safeParse(raw)
+    if (!parsed.success) {
+      throw new KnowledgeBaseError(
+        'Knowledge API returned an invalid team list',
+        'KNOWLEDGE_BASE_INVALID_RESPONSE',
+        { cause: parsed.error },
+      )
+    }
+    return {
+      teams: parsed.data.data.items.map(team => ({
+        teamId: team.teamId,
+        name: team.name,
+        ...(team.ownerMemberId === undefined ? {} : { ownerMemberId: team.ownerMemberId }),
+        ...(team.memberId === undefined ? {} : { memberId: team.memberId }),
+        status: 'active',
+      })),
+      invitations: parsed.data.data.invitations.map(invitation => ({
+        invitationId: invitation.invitationId,
+        teamId: invitation.teamId,
+        name: invitation.teamName,
+        status: 'pending',
+        expiresAt: invitation.expiresAt,
+      })),
+    }
   }
 }

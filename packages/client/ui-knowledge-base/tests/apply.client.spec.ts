@@ -14,8 +14,6 @@ describe('knowledge client contributions', () => {
     const commands: Array<{ name: string; ui: { kind: string } }> = []
     const slots: Array<{ name: string; id?: string; key?: string; order?: number }> = []
     const disposers: Array<() => void> = []
-    const selectedPanels: string[] = []
-    let abortNextNavigation = false
     const ctx = {
       effect(factory: () => (() => void) | undefined) {
         const dispose = factory()
@@ -50,32 +48,26 @@ describe('knowledge client contributions', () => {
           return () => {}
         },
       },
-      layout: {
-        beginNavigation() {
-          const controller = new AbortController()
-          if (abortNextNavigation) controller.abort()
-          return controller.signal
-        },
-        selectPanel(id: string) { selectedPanels.push(id) },
-      },
     }
     return {
       ctx,
       commands,
       slots,
       disposers,
-      selectedPanels,
-      abortNext() { abortNextNavigation = true },
     }
   }
 
   it('registers the Add command, Session panel section, dialog, main panel, and sidebar entry', async () => {
     const state = setup(async () => ({
       ok: true as const,
-      value: { configured: true, uiUrl: 'http://knowledge.test', maxSpaces: 20 },
+      value: {
+        configured: true,
+        uiUrl: 'http://knowledge.test',
+        teamUiUrl: 'http://knowledge.test/team',
+        maxSpaces: 20,
+      },
     }))
     apply(state.ctx as never)
-    await vi.waitFor(() => { expect(state.selectedPanels).toEqual(['knowledge-base']) })
 
     expect(state.commands).toHaveLength(1)
     expect(state.commands[0]).toMatchObject({ name: 'knowledge', ui: { kind: 'action' } })
@@ -89,33 +81,24 @@ describe('knowledge client contributions', () => {
       expect.objectContaining({ name: 'main', key: 'knowledge-base' }),
       expect.objectContaining({ name: 'sidebar.panellist', id: 'knowledge-base' }),
     ])
+    expect(state.ctx.remote.knowledgeBase.info).not.toHaveBeenCalled()
 
     for (const dispose of state.disposers.reverse()) dispose()
   })
 
-  it.each([
-    ['unconfigured', async () => ({
-      ok: true as const,
-      value: { configured: false, uiUrl: '', maxSpaces: 20 },
-    })],
-    ['failed', async () => { throw new Error('knowledge info unavailable') }],
-  ])('opens the Knowledge panel when configuration is %s', async (_name, info) => {
-    const state = setup(info)
-    apply(state.ctx as never)
-    await vi.waitFor(() => { expect(state.selectedPanels).toEqual(['knowledge-base']) })
-
-    for (const dispose of state.disposers.reverse()) dispose()
-  })
-
-  it('does not commit a cancelled initial navigation', async () => {
+  it('does not navigate away from the current main panel during activation', async () => {
     const state = setup(async () => ({
       ok: true as const,
-      value: { configured: true, uiUrl: 'http://knowledge.test', maxSpaces: 20 },
+      value: {
+        configured: true,
+        uiUrl: 'http://knowledge.test',
+        teamUiUrl: 'http://knowledge.test/team',
+        maxSpaces: 20,
+      },
     }))
-    state.abortNext()
     apply(state.ctx as never)
     await Promise.resolve()
-    expect(state.selectedPanels).toEqual([])
+    expect(state.ctx.remote.knowledgeBase.info).not.toHaveBeenCalled()
 
     for (const dispose of state.disposers.reverse()) dispose()
   })

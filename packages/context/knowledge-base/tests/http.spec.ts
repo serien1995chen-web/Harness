@@ -7,8 +7,10 @@ import { KnowledgeBaseHttpClient } from '../src/http'
 const config: Config = {
   baseUrl: 'http://knowledge.test',
   uiUrl: 'http://knowledge.test/dataset/list',
+  teamUiUrl: 'http://knowledge.test/team',
   workspaceId: 'ws-test',
   apiKeyEnv: 'KB_TEST_API_KEY',
+  bridgeSecretEnv: 'KB_TEST_BRIDGE_SECRET',
   maxFragments: 8,
   tokenBudget: 4_000,
   maxSpaces: 20,
@@ -53,7 +55,7 @@ describe('knowledge base HTTP client', () => {
     }), { status: 200, headers: { 'content-type': 'application/json' } }))
     vi.stubGlobal('fetch', fetchMock)
     const client = new KnowledgeBaseHttpClient(context(), config)
-    await expect(client.listSpaces(new AbortController().signal)).resolves.toEqual([{
+    await expect(client.listSpaces('ws-test', new AbortController().signal, { authorization: 'Bearer kn_live_test_secret', workspaceId: 'ws-test' })).resolves.toEqual([{
       id: 'space-a',
       name: 'Support',
       kind: 'space',
@@ -115,7 +117,9 @@ describe('knowledge base HTTP client', () => {
       'refund policy',
       ['space-a', 'space-b'],
       'session-turn-step',
+      'ws-test',
       new AbortController().signal,
+      { authorization: 'Bearer kn_live_test_secret', workspaceId: 'ws-test' },
     )).resolves.toMatchObject({
       searchId: 'search_chat',
       fragments: [{ knowledgeSpaceName: 'Support' }],
@@ -144,7 +148,9 @@ describe('knowledge base HTTP client', () => {
       'missing',
       ['space-a'],
       'session-fail-step',
+      'ws-test',
       new AbortController().signal,
+      { authorization: 'Bearer kn_live_test_secret', workspaceId: 'ws-test' },
     )
     await expect(pending).rejects.toMatchObject({ code: 'KNOWLEDGE_BASE_REQUEST_FAILED' })
     let message = ''
@@ -156,5 +162,66 @@ describe('knowledge base HTTP client', () => {
     expect(message).not.toContain('kn_live_test_secret')
     expect(message).toContain('modelBindings.embedding: active_binding_required')
     expect(message).toContain('req-fail')
+  })
+
+  it('keeps the bootstrap stage for actionable dependency failures', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
+      success: false,
+      error: {
+        code: 'KNOWLEDGE_INTERNAL_ERROR',
+        message: 'An internal error occurred.',
+        details: { stage: 'bootstrap' },
+      },
+      requestId: 'req-bootstrap',
+      traceId: 'trace-bootstrap',
+    }), { status: 500, headers: { 'content-type': 'application/json' } })))
+    const client = new KnowledgeBaseHttpClient(context(), config)
+    await expect(client.listTeams(
+      'ws-test',
+      new AbortController().signal,
+      { authorization: 'Bearer kn_live_test_secret', workspaceId: 'ws-test' },
+    )).rejects.toMatchObject({
+      code: 'KNOWLEDGE_BASE_REQUEST_FAILED',
+      details: {
+        httpStatus: 500,
+        upstreamCode: 'KNOWLEDGE_INTERNAL_ERROR',
+        upstreamDetails: { stage: 'bootstrap' },
+      },
+    })
+  })
+
+  it('normalizes pending invitation identities without exposing a token', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
+      success: true,
+      data: {
+        items: [],
+        invitations: [{
+          invitationId: 'invite-a',
+          teamId: 'team-a',
+          teamName: 'Research',
+          expiresAt: '2026-12-11T00:00:00.000Z',
+          token: 'must-not-cross-the-host',
+        }],
+      },
+      requestId: 'req-teams',
+      traceId: 'trace-teams',
+    }), { status: 200, headers: { 'content-type': 'application/json' } })))
+    const client = new KnowledgeBaseHttpClient(context(), config)
+    const result = await client.listTeams(
+      'ws-test',
+      new AbortController().signal,
+      { authorization: 'Bearer kn_live_test_secret', workspaceId: 'ws-test' },
+    )
+    expect(result).toEqual({
+      teams: [],
+      invitations: [{
+        invitationId: 'invite-a',
+        teamId: 'team-a',
+        name: 'Research',
+        status: 'pending',
+        expiresAt: '2026-12-11T00:00:00.000Z',
+      }],
+    })
+    expect(JSON.stringify(result)).not.toContain('must-not-cross-the-host')
   })
 })

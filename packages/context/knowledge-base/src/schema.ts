@@ -8,6 +8,7 @@ const sessionId = z.string().min(1).transform(value => value as SessionId)
 
 /** Persisted and projected per-Session knowledge selection. */
 export const bindingSchema: z.ZodType<KnowledgeBaseBinding> = z.object({
+  teamId: z.string().min(1).optional(),
   spaceIds: z.array(spaceId).max(20),
   revision: z.string().min(1),
   updatedAt: timestamp,
@@ -16,11 +17,13 @@ export const bindingSchema: z.ZodType<KnowledgeBaseBinding> = z.object({
 /** Remote request naming the live Session whose picker is open. */
 export const spacesRequestSchema = z.object({
   sessionId,
+  teamId: z.string().min(1).optional(),
 }).strict()
 
 /** Remote request replacing one Session's selected knowledge Spaces. */
 export const bindRequestSchema = z.object({
   sessionId,
+  teamId: z.string().min(1).optional(),
   spaceIds: z.array(spaceId).min(1).max(20),
   ifRevision: z.string().min(1).nullable(),
 }).strict().superRefine((value, context) => {
@@ -58,7 +61,43 @@ export const spacesValueSchema = z.object({
 export const infoValueSchema = z.object({
   configured: z.boolean(),
   uiUrl: z.string().min(1),
+  teamUiUrl: z.string().min(1),
   maxSpaces: z.number().int().min(1).max(20),
+}).strict()
+
+export const launchRequestSchema = z.object({
+  target: z.enum(['knowledge', 'team']),
+  teamId: z.string().min(1),
+  invitationId: z.string().min(1).optional(),
+  parentOrigin: z.url().refine((value) => {
+    try {
+      const url = new URL(value)
+      return (
+        (url.protocol === 'http:' || url.protocol === 'https:') &&
+        url.origin === value.replace(/\/$/u, '')
+      )
+    } catch {
+      return false
+    }
+  }, { message: 'parentOrigin must be an HTTP origin' }),
+}).strict()
+
+export const launchValueSchema = z.object({
+  url: z.string().min(1),
+}).strict()
+
+export const teamSummarySchema = z.object({
+  teamId: z.string().min(1),
+  name: z.string().min(1),
+  ownerMemberId: z.string().min(1).optional(),
+  memberId: z.string().min(1).optional(),
+  status: z.enum(['active', 'archived', 'pending']).optional(),
+  expiresAt: z.string().min(1).optional(),
+}).strict()
+
+export const teamsValueSchema = z.object({
+  teams: z.array(teamSummarySchema).max(100),
+  invitations: z.array(teamSummarySchema).max(100),
 }).strict()
 
 /** Public chat evidence fragment without internal document fields. */
