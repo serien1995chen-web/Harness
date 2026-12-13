@@ -2,12 +2,39 @@
 # section, a hash of its English and Chinese blocks outside code blocks and generated regions.
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/client/ui-team-management/README.md
+/:
+  en: 13177608d8b8b791
+  zh: 30dda334b8a616c4
 /deepseek-ai-dsh-client-ui-team-management:
-  en: db2e675152174361
-  zh: 2288a8a5665b85bd
+  en: 5268ed3c492a6b83
+  zh: 57c2cbde19e0af1c
+/deepseek-ai-dsh-client-ui-team-management/summary:
+  en: 0d23933b77509233
+  zh: ee858a8b9f8702f2
+/deepseek-ai-dsh-client-ui-team-management/table-of-contents:
+  en: d60b1d0f36af38f4
+  zh: 2d1a1afc150faa82
+/deepseek-ai-dsh-client-ui-team-management/understand-the-implementation:
+  en: b14a15ad6e0cc740
+  zh: 870ee1d6f1caf2b4
 /deepseek-ai-dsh-client-ui-team-management/model-experience:
-  en: c4ff7e5576ebc028
-  zh: 5dce43541718d359
+  en: 215e7ba838619b7b
+  zh: a311da3843709f90
+/deepseek-ai-dsh-client-ui-team-management/model-experience/team-management-workspace:
+  en: e3663ee252b43ad5
+  zh: 4b6e199b82e77862
+/deepseek-ai-dsh-client-ui-team-management/model-experience/team-management-workspace/what-the-model-sees:
+  en: 9f298856726f581d
+  zh: 555b1de938f52409
+/deepseek-ai-dsh-client-ui-team-management/model-experience/team-management-workspace/token-effect:
+  en: b68dd8e801ca58fd
+  zh: ec0102370a8b9820
+/deepseek-ai-dsh-client-ui-team-management/model-experience/team-management-workspace/kv-cache-effect:
+  en: 0f010a907a1b0558
+  zh: 434ce9a8a2ed01a2
 /deepseek-ai-dsh-client-ui-team-management/known-limitations-and-deferred-work:
   en: 3f959a44d3391fbe
-  zh: d83c97995e40f193
+  zh: 39cd16c73a62bda9
+/deepseek-ai-dsh-client-ui-team-management/known-limitations-and-deferred-work/dev-note:
+  en: 0a1253c6f7b5e8b9
+  zh: 9f56528562c7c914

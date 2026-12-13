@@ -23,14 +23,16 @@ This package binds selected knowledge Spaces to individual Sessions and retrieve
 
 ## Use this package
 
-Mount the package in the Web profile with `KB_INTEGRATION_API_KEY` present in the Host credential provider. The configured API key must carry `knowledge:read` and `knowledge:search`; `KB_INTEGRATION_SPACE_IDS` may scope it to selected Spaces.
+Mount the package in the Web profile with `KB_DSH_BRIDGE_SECRET` configured. Interactive browser and retrieval requests use short-lived HMAC assertions signed for the current DeepSeek account; `KB_INTEGRATION_API_KEY` remains available only for explicit headless or automated deployments.
 
 | Field | Default | Meaning |
 |---|---|---|
 | `baseUrl` | `http://127.0.0.1:3010` | Knowledge API origin |
 | `uiUrl` | `http://127.0.0.1:3010/dataset/list` | Management workspace embedded by the Client package |
+| `teamUiUrl` | `http://127.0.0.1:3010/team` | Team-management workspace embedded by the Client package |
 | `workspaceId` | `ws_compose_local` | `X-Workspace-Id` value |
 | `apiKeyEnv` | `KB_INTEGRATION_API_KEY` | Credential reference resolved per request |
+| `bridgeSecretEnv` | `KB_DSH_BRIDGE_SECRET` | Shared signing secret for DSH account assertions |
 | `maxFragments` | `8` | Maximum fragments passed to one model step |
 | `tokenBudget` | `4000` | Retrieval budget |
 | `maxSpaces` | `20` | Maximum selected Spaces per Session |
@@ -71,7 +73,7 @@ Each retrieval appends after existing history and therefore preserves the reusab
 
 ## Known Limitations and Deferred Work
 
-- Automated profile access still uses the deployment integration API key while interactive DSH sessions use signed account assertions and team invitations.
+- Automated profile access still uses the deployment integration API key while interactive DSH sessions use signed account assertions and team invitations. Team and ACL business remain in the knowledge platform; Harness bridges the current DeepSeek account, team context, and launch ticket.
 
 ### Dev Note
 

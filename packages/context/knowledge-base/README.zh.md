@@ -78,7 +78,7 @@ Host Remote 提供 `info`、`teams`、`open`、`spaces`、`bind` 和 `clear`。`
 <a id="known-limitations-and-deferred-work"></a>
 ## 已知限制
 
-- 团队与 ACL 业务仍由知识库平台拥有；Harness 只负责桥接当前 DeepSeek 账号、团队上下文和启动票据。
+- 自动化 profile 访问仍使用部署级集成 API Key，交互式 DSH 会话则使用签名账号声明和团队邀请。团队与 ACL 业务仍由知识库平台拥有；Harness 只负责桥接当前 DeepSeek 账号、团队上下文和启动票据。
 
 ### 开发备注
 
