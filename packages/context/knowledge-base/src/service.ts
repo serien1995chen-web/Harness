@@ -2,11 +2,13 @@ import { randomUUID } from 'node:crypto'
 import { Service, type Context } from '@deepseek-ai/cordis'
 import type { PreStepDecision } from '@deepseek-ai/dsh-agent'
 import { credentialRef, credentialRefConfigured } from '@deepseek-ai/dsh-credentials'
+import { resolveCredentialRef } from '@deepseek-ai/dsh-credentials'
 import type { Session } from '@deepseek-ai/dsh-session'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import { knowledgeBindingProjection } from './binding.ts'
+import { signDshAssertion } from './dsh-assertion.ts'
 import { Config as ConfigSchema } from './config.ts'
 import type { Config } from './config.ts'
 import { KnowledgeBaseError, type KnowledgeBaseErrorCode } from './error.ts'
@@ -15,6 +17,7 @@ import { extractKnowledgeQuestion, knowledgeContextMessages } from './prompt.ts'
 import {
   bindRequestSchema,
   clearRequestSchema,
+  launchRequestSchema,
   spacesRequestSchema,
 } from './schema.ts'
 import type {
@@ -22,9 +25,31 @@ import type {
   KnowledgeBindRequest,
   KnowledgeClearRequest,
   KnowledgeInfoValue,
+  KnowledgeLaunchRequest,
+  KnowledgeLaunchValue,
   KnowledgeSpacesRequest,
   KnowledgeSpacesValue,
+  KnowledgeTeamsValue,
 } from './types.ts'
+
+interface AccountService {
+  getProfile(client: {
+    readonly version: string
+    readonly locale: string
+    readonly timezoneOffsetSeconds: number
+  }): Promise<
+    | {
+      readonly status: 'ready'
+      readonly value: {
+        readonly id: string | null
+        readonly name: string | null
+        readonly avatarUrl?: string | null
+      }
+    }
+    | { readonly status: 'failed' }
+    | null
+  >
+}
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
@@ -34,6 +59,30 @@ declare module '@deepseek-ai/cordis' {
 
 function requestError(error: unknown): RemoteError {
   if (error instanceof KnowledgeBaseError) {
+    const upstreamStage = error.details.upstreamDetails?.stage
+    const unavailable =
+      error.code === 'KNOWLEDGE_BASE_DEPENDENCY_UNAVAILABLE' ||
+      (error.code === 'KNOWLEDGE_BASE_REQUEST_FAILED' &&
+        (error.details.httpStatus === undefined ||
+          error.details.httpStatus >= 500 ||
+          upstreamStage === 'bootstrap'))
+    if (unavailable) {
+      return new RemoteError(
+        'knowledge-base/dependency-unavailable',
+        error.message,
+        {
+          ...(error.details.upstreamCode === undefined
+            ? {}
+            : { upstreamCode: error.details.upstreamCode }),
+          ...(error.details.httpStatus === undefined
+            ? {}
+            : { httpStatus: error.details.httpStatus }),
+          ...(error.details.requestId === undefined
+            ? {}
+            : { requestId: error.details.requestId }),
+        },
+      )
+    }
     return new RemoteError('knowledge-base/request-failed', error.message, {
       code: error.code,
       ...error.details,
@@ -63,6 +112,7 @@ export class KnowledgeBaseService extends TypertRemoteService {
 
   private readonly http: KnowledgeBaseHttpClient
   private readonly keyRef
+  private readonly bridgeSecretRef
   private readonly bindingTails = new Map<string, Promise<void>>()
   private projection!: ProjectionHandle<KnowledgeBaseBinding | null>
 
@@ -71,8 +121,9 @@ export class KnowledgeBaseService extends TypertRemoteService {
     private readonly config: Config,
   ) {
     super(ctx, 'knowledgeBase', { namespace: 'knowledgeBase' })
-    this.http = new KnowledgeBaseHttpClient(ctx, config)
+    this.http = new KnowledgeBaseHttpClient(config)
     this.keyRef = credentialRef(config.apiKeyEnv)
+    this.bridgeSecretRef = credentialRef(config.bridgeSecretEnv)
   }
 
   protected async [Service.init](): Promise<void> {
@@ -82,15 +133,24 @@ export class KnowledgeBaseService extends TypertRemoteService {
       if (decision.kind === 'reject' || signal.aborted) return decision
       const binding = this.projection.stateOf(agent.session)
       if (binding === null || binding.spaceIds.length === 0) return decision
+      if (binding.teamId === undefined) {
+        throw new KnowledgeBaseError(
+          'The knowledge selection predates team-scoped permissions; reselect a knowledge base',
+          'KNOWLEDGE_BASE_TEAM_REQUIRED',
+        )
+      }
       const query = extractKnowledgeQuestion(decision.messages)
       if (query.length === 0) return decision
       let retrieval
       try {
+        const auth = await this.authorization(binding.teamId)
         retrieval = await this.http.retrieve(
           query,
           binding.spaceIds,
           `knowledge-base-${String(agent.id)}-${turn}-${step}`,
+          binding.teamId,
           signal,
+          auth,
         )
       } catch (error) {
         const abortReason = signalAbortReason(signal)
@@ -116,6 +176,102 @@ export class KnowledgeBaseService extends TypertRemoteService {
         ],
       }
     }, { prepend: true })
+  }
+
+  private async accountIdentity(): Promise<{
+    accountId: string
+    name: string
+    avatarUrl?: string | null
+  } | null> {
+    const account = this.ctx.get('deepseekAccount') as AccountService | undefined
+    if (account === undefined) return null
+    const profile = await account.getProfile({
+      version: '0.2.3',
+      locale: 'en',
+      timezoneOffsetSeconds: 0,
+    })
+    if (profile?.status !== 'ready' || profile.value.id === null) return null
+    return {
+      accountId: profile.value.id,
+      name: profile.value.name?.trim() || 'DSH 用户',
+      avatarUrl: profile.value.avatarUrl ?? null,
+    }
+  }
+
+  private async authorization(teamId: string): Promise<{
+    authorization: string
+    workspaceId: string
+  }> {
+    const bridgeSecret = await resolveCredentialRef(this.ctx, this.bridgeSecretRef)
+    const identity = await this.accountIdentity()
+    if (bridgeSecret !== undefined) {
+      if (identity === null) {
+        throw new KnowledgeBaseError(
+          'Sign in with a DeepSeek account before using team permissions',
+          'KNOWLEDGE_BASE_ACCOUNT_REQUIRED',
+        )
+      }
+      return {
+        authorization: `Bearer ${signDshAssertion({
+          accountId: identity.accountId,
+          name: identity.name,
+          avatarUrl: identity.avatarUrl ?? null,
+          teamId,
+        }, bridgeSecret)}`,
+        workspaceId: teamId,
+      }
+    }
+    const key = await resolveCredentialRef(this.ctx, this.keyRef)
+    if (key === undefined) {
+      throw new KnowledgeBaseError(
+        `Knowledge integration credential ${this.config.apiKeyEnv} is not configured`,
+        'KNOWLEDGE_BASE_NOT_CONFIGURED',
+      )
+    }
+    return {
+      authorization: `Bearer ${key}`,
+      workspaceId: teamId,
+    }
+  }
+
+  private async launchUrl(
+    target: 'knowledge' | 'team',
+    teamId: string,
+    invitationId: string | undefined,
+    parentOrigin: string,
+  ): Promise<string> {
+    const identity = await this.accountIdentity()
+    const secret = await resolveCredentialRef(this.ctx, this.bridgeSecretRef)
+    const base = new URL(target === 'team' ? this.config.teamUiUrl : this.config.uiUrl)
+    if (secret === undefined) {
+      const key = await resolveCredentialRef(this.ctx, this.keyRef)
+      if (key === undefined) {
+        throw new KnowledgeBaseError(
+          `Knowledge credential ${this.config.apiKeyEnv} is not configured`,
+          'KNOWLEDGE_BASE_NOT_CONFIGURED',
+        )
+      }
+      if (target === 'team') base.searchParams.set('teamId', teamId)
+      return base.href
+    }
+    if (identity === null) {
+      throw new KnowledgeBaseError(
+        'Sign in with a DeepSeek account before opening this workspace',
+        'KNOWLEDGE_BASE_ACCOUNT_REQUIRED',
+      )
+    }
+    const url = new URL('/api/auth/dsh/launch', base)
+    url.searchParams.set('target', target)
+    url.searchParams.set('ticket', signDshAssertion({
+      accountId: identity.accountId,
+      name: identity.name,
+      avatarUrl: identity.avatarUrl ?? null,
+      teamId,
+      target,
+      ...(invitationId === undefined ? {} : { invitationId }),
+      parentOrigin,
+    }, secret))
+    return url.href
   }
 
   private liveSession(sessionId: SessionId): Session {
@@ -175,9 +331,55 @@ export class KnowledgeBaseService extends TypertRemoteService {
   @Remote('info')
   async info(): Promise<KnowledgeInfoValue> {
     return {
-      configured: await credentialRefConfigured(this.ctx, this.keyRef),
+      configured:
+        (await credentialRefConfigured(this.ctx, this.bridgeSecretRef)) ||
+        (await credentialRefConfigured(this.ctx, this.keyRef)),
       uiUrl: this.config.uiUrl,
+      teamUiUrl: this.config.teamUiUrl,
       maxSpaces: this.config.maxSpaces,
+    }
+  }
+
+  /**
+   * Create a one-use browser URL for the knowledge or team workspace.
+   * @param request - target and owning team.
+   * @returns launch URL containing a short-lived signed ticket.
+   */
+  @Remote('open')
+  async open(request: KnowledgeLaunchRequest): Promise<KnowledgeLaunchValue> {
+    const parsed = launchRequestSchema.safeParse(request)
+    if (!parsed.success) {
+      throw new RemoteError('gateway/bad-request', 'invalid knowledge launch request', {})
+    }
+    try {
+      return {
+        url: await this.launchUrl(
+          parsed.data.target,
+          parsed.data.teamId,
+          parsed.data.invitationId,
+          parsed.data.parentOrigin,
+        ),
+      }
+    } catch (error) {
+      throw requestError(error)
+    }
+  }
+
+  /**
+   * List the current DSH account's teams and pending invitations.
+   * @param signal - caller cancellation.
+   * @returns team memberships and invitations.
+   */
+  @Remote('teams')
+  async teams(signal: AbortSignal): Promise<KnowledgeTeamsValue> {
+    try {
+      return await this.http.listTeams(
+        this.config.workspaceId,
+        signal,
+        await this.authorization(this.config.workspaceId),
+      )
+    } catch (error) {
+      throw requestError(error)
     }
   }
 
@@ -192,8 +394,15 @@ export class KnowledgeBaseService extends TypertRemoteService {
     const parsed = spacesRequestSchema.safeParse(request)
     if (!parsed.success) throw new RemoteError('gateway/bad-request', 'invalid Session request', {})
     this.liveSession(parsed.data.sessionId)
+    const teamId = parsed.data.teamId ?? this.config.workspaceId
     try {
-      return { spaces: await this.http.listSpaces(signal) }
+      return {
+        spaces: await this.http.listSpaces(
+          teamId,
+          signal,
+          await this.authorization(teamId),
+        ),
+      }
     } catch (error) {
       throw requestError(error)
     }
@@ -208,7 +417,12 @@ export class KnowledgeBaseService extends TypertRemoteService {
   bind(request: KnowledgeBindRequest): Promise<KnowledgeBaseBinding> {
     const parsed = bindRequestSchema.safeParse(request)
     if (!parsed.success) throw new RemoteError('gateway/bad-request', 'invalid knowledge binding', {})
-    return this.commitBinding(parsed.data.sessionId, parsed.data.spaceIds, parsed.data.ifRevision)
+    return this.commitBinding(
+      parsed.data.sessionId,
+      parsed.data.teamId ?? this.config.workspaceId,
+      parsed.data.spaceIds,
+      parsed.data.ifRevision,
+    )
   }
 
   /**
@@ -242,6 +456,7 @@ export class KnowledgeBaseService extends TypertRemoteService {
 
   private async commitBinding(
     sessionId: SessionId,
+    teamId: string,
     spaceIds: readonly string[],
     ifRevision: string | null,
   ): Promise<KnowledgeBaseBinding> {
@@ -253,7 +468,11 @@ export class KnowledgeBaseService extends TypertRemoteService {
     this.liveSession(sessionId)
     let spaces
     try {
-      spaces = await this.http.listSpaces(new AbortController().signal)
+      spaces = await this.http.listSpaces(
+        teamId,
+        new AbortController().signal,
+        await this.authorization(teamId),
+      )
     } catch (error) {
       throw requestError(error)
     }
@@ -281,6 +500,7 @@ export class KnowledgeBaseService extends TypertRemoteService {
         return current
       }
       const binding: KnowledgeBaseBinding = {
+        teamId,
         spaceIds: [...spaceIds],
         revision: randomUUID(),
         updatedAt: Date.now(),

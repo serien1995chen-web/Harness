@@ -122,8 +122,10 @@ async function mounted(options: {
   await ctx.plugin(KnowledgeBaseService, {
     baseUrl: 'http://knowledge.test',
     uiUrl: 'http://knowledge.test/dataset/list',
+    teamUiUrl: 'http://knowledge.test/team',
     workspaceId: 'workspace-test',
     apiKeyEnv: 'KB_TEST_KEY',
+    bridgeSecretEnv: 'KB_TEST_BRIDGE_SECRET',
     maxFragments: 8,
     tokenBudget: 4_000,
     maxSpaces: 20,
@@ -188,8 +190,18 @@ describe('knowledge base service', () => {
     const idA = brandString<SessionId>('session-a')
 
     const [left, right] = await Promise.allSettled([
-      ctx.knowledgeBase.bind({ sessionId: idA, spaceIds: ['space-a'], ifRevision: null }),
-      ctx.knowledgeBase.bind({ sessionId: idA, spaceIds: ['space-b'], ifRevision: null }),
+      ctx.knowledgeBase.bind({
+        teamId: 'workspace-test',
+        sessionId: idA,
+        spaceIds: ['space-a'],
+        ifRevision: null,
+      }),
+      ctx.knowledgeBase.bind({
+        teamId: 'workspace-test',
+        sessionId: idA,
+        spaceIds: ['space-b'],
+        ifRevision: null,
+      }),
     ])
     expect([left.status, right.status].sort()).toEqual(['fulfilled', 'rejected'])
     if (left.status === 'rejected') {
@@ -210,6 +222,7 @@ describe('knowledge base service', () => {
     const { ctx, setFailFlush } = await mounted()
     const session = liveSession(ctx)
     await expect(ctx.knowledgeBase.bind({
+      teamId: 'workspace-test',
       sessionId: session.id,
       spaceIds: ['space-missing'],
       ifRevision: null,
@@ -217,6 +230,7 @@ describe('knowledge base service', () => {
 
     setFailFlush(true)
     await expect(ctx.knowledgeBase.bind({
+      teamId: 'workspace-test',
       sessionId: session.id,
       spaceIds: ['space-a'],
       ifRevision: null,
@@ -229,6 +243,7 @@ describe('knowledge base service', () => {
     })
     const session = liveSession(ctx)
     await ctx.knowledgeBase.bind({
+      teamId: 'workspace-test',
       sessionId: session.id,
       spaceIds: ['space-a'],
       ifRevision: null,
@@ -271,6 +286,7 @@ describe('knowledge base service', () => {
     const { ctx, fetchMock } = await mounted()
     const session = liveSession(ctx)
     await ctx.knowledgeBase.bind({
+      teamId: 'workspace-test',
       sessionId: session.id,
       spaceIds: ['space-a', 'space-b'],
       ifRevision: null,
@@ -291,6 +307,7 @@ describe('knowledge base service', () => {
     const { ctx, fetchMock } = await mounted()
     const parent = liveSession(ctx, 'parent')
     const binding = await ctx.knowledgeBase.bind({
+      teamId: 'workspace-test',
       sessionId: parent.id,
       spaceIds: ['space-a'],
       ifRevision: null,
@@ -314,6 +331,7 @@ describe('knowledge base service', () => {
     })
     const session = liveSession(ctx)
     await ctx.knowledgeBase.bind({
+      teamId: 'workspace-test',
       sessionId: session.id,
       spaceIds: ['space-a'],
       ifRevision: null,
@@ -327,6 +345,7 @@ describe('knowledge base service', () => {
     })
     const cancelledSession = liveSession(cancelledMount.ctx, 'cancelled-session')
     await cancelledMount.ctx.knowledgeBase.bind({
+      teamId: 'workspace-test',
       sessionId: cancelledSession.id,
       spaceIds: ['space-a'],
       ifRevision: null,
@@ -349,6 +368,7 @@ describe('knowledge base service', () => {
       model: 'mock',
     })
     await ctx.knowledgeBase.bind({
+      teamId: 'workspace-test',
       sessionId: first.session.id,
       spaceIds: ['space-a'],
       ifRevision: null,

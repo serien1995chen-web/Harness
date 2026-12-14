@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-本客户端插件在输入框加号菜单加入“知识库”，管理只属于当前会话的多选绑定，在会话面板中显示数量，并默认在 Harness 主面板中嵌入独立知识库管理页面。单栏选择器复用 Harness 弹窗、控件、主题 token 和响应式布局。
+本客户端插件在输入框加号菜单加入“知识库”，管理只属于当前会话的多选绑定，在会话面板中显示数量，并默认在 Harness 主面板中嵌入独立知识库管理页面。选择器先选择当前账号所在团队，再选择该团队内的知识库；单栏选择器复用 Harness 弹窗、控件、主题 token 和响应式布局。
 
 ## 目录
 
@@ -35,7 +35,7 @@ kind: "package-reference"
 
 每个会话有一个 `KnowledgeDialogController` 管理草稿与保存流程。已提交状态来自 `knowledgeBaseBinding`，不会把选择保存成全局客户端状态。
 
-管理面板通过 `knowledgeBase.info()` 获取运行时 URL 和凭据配置状态，API Key 不会进入浏览器。嵌入 iframe 时知识库应用隐藏自身导航，独立页面仍显示完整管理界面。
+管理面板每次挂载或重试都会通过 `knowledgeBase.open()` 获取新的短时一次性浏览器启动 URL，渲染层不会收到账号 Token 或 API Key。iframe load 事件与版本化 ready 消息都成立后才结束加载；Harness 同步当前明暗模式、语义色、字体族、字号和行高。嵌入 iframe 时知识库应用隐藏自身导航，独立页面仍显示完整管理界面。
 
 <a id="further-exploration"></a>
 ## 进一步探索
@@ -64,7 +64,7 @@ kind: "package-reference"
 <a id="known-limitations-and-deferred-work"></a>
 ## 已知限制
 
-- 管理页通过 iframe 嵌入，继续拥有知识库平台的登录和生命周期。浏览器可能隐藏 DNS、TLS、混合内容、CSP 和 frame 策略失败，因此面板使用 error 事件和 12 秒加载期限做最佳努力检测。
+- 管理页通过 iframe 嵌入，继续拥有知识库平台的登录和生命周期。父页面 origin 校验保护主题与团队切换消息；业务 ready 消息提供真实的启动确认；浏览器仍可能隐藏 DNS、TLS、混合内容、CSP 和 frame 策略失败，因此面板同时以 12 秒期限做超时兜底。后端依赖失败与账号、传输错误分别展示。
 
 ### 开发备注
 

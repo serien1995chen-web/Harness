@@ -45,6 +45,32 @@ const twoSpaces: KnowledgeBaseBinding = {
   updatedAt: 2,
 }
 
+function useTheme<T>(select: (snapshot: {
+  revision: number
+  active: { colorScheme: 'light' | 'dark' }
+  fontFamilies: { text: string }
+  fontSizes: { text: number }
+}) => T): T {
+  return select({
+    revision: 1,
+    active: { colorScheme: 'light' },
+    fontFamilies: { text: 'sans-serif' },
+    fontSizes: { text: 14 },
+  })
+}
+
+function announceReady(frame: HTMLIFrameElement, origin: string): void {
+  Object.defineProperty(frame, 'contentWindow', {
+    configurable: true,
+    value: { postMessage: vi.fn() },
+  })
+  window.dispatchEvent(new MessageEvent('message', {
+    data: { type: 'dsh:knowledge-console-ready', version: 1 },
+    origin,
+    source: frame.contentWindow,
+  }))
+}
+
 function translate(key: keyof typeof en, params: Record<string, string | number> = {}): string {
   return Object.entries(params).reduce(
     (text, [name, value]) => text.replaceAll(`{${name}}`, String(value)),
@@ -227,34 +253,64 @@ describe('knowledge picker components', () => {
 })
 
 describe('knowledge management panel', () => {
-  it('shows a bounded loading state and exposes an iframe after load', () => {
+  it('shows an actionable dependency failure instead of the generic error', async () => {
+    const props = {
+      usePanel: <T,>(select: (value: {
+        url: string
+        configured: boolean
+        maxSpaces: number
+        loading: boolean
+        error: 'dependency'
+      }) => T): T => select({
+        url: '',
+        configured: true,
+        maxSpaces: 20,
+        loading: false,
+        error: 'dependency',
+      }),
+      refresh: vi.fn(async () => {}),
+      t: translate,
+      useTheme,
+    }
+    render(createElement(KnowledgePanel, props as never))
+    await act(async () => { await Promise.resolve() })
+    expect(screen.getByRole('alert').textContent)
+      .toContain('Knowledge service dependencies are unavailable')
+  })
+
+  it('shows a bounded loading state and exposes an iframe after load', async () => {
     vi.useFakeTimers()
     const panel = {
       url: 'http://knowledge.test/dataset/list',
       configured: true,
       maxSpaces: 20,
       loading: false,
-      error: false,
+      error: null,
     }
     const props = {
       usePanel: <T,>(select: (value: typeof panel) => T): T => select(panel),
       refresh: vi.fn(async () => {}),
       t: translate,
+      useTheme,
     }
     render(createElement(KnowledgePanel, props as never))
+    await act(async () => { await Promise.resolve() })
     expect(screen.queryByRole('heading', { name: 'Knowledge' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Open in new window' })).toBeNull()
     expect(screen.getByRole('status').textContent)
       .toContain('Loading the knowledge management workspace…')
     const frame = document.querySelector('iframe')
     expect(frame).not.toBeNull()
-    fireEvent.load(frame!)
+    act(() => {
+      fireEvent.load(frame!)
+      announceReady(frame!, 'http://knowledge.test')
+    })
     expect(screen.queryByRole('status')).toBeNull()
     act(() => { vi.advanceTimersByTime(12_000) })
     expect(screen.queryByRole('alert')).toBeNull()
   })
 
-  it('offers retry after the frame exceeds its load deadline', () => {
+  it('offers retry after the frame exceeds its load deadline', async () => {
     vi.useFakeTimers()
     const refresh = vi.fn(async () => {})
     const panel = {
@@ -262,18 +318,20 @@ describe('knowledge management panel', () => {
       configured: true,
       maxSpaces: 20,
       loading: false,
-      error: false,
+      error: null,
     }
     const props = {
       usePanel: <T,>(select: (value: typeof panel) => T): T => select(panel),
       refresh,
       t: translate,
+      useTheme,
     }
     render(createElement(KnowledgePanel, props as never))
+    await act(async () => { await Promise.resolve() })
     act(() => { vi.advanceTimersByTime(12_000) })
     expect(screen.getByRole('alert').textContent)
       .toContain('The knowledge management workspace failed to load')
     fireEvent.click(screen.getByRole('button', { name: 'Reload' }))
-    expect(refresh).toHaveBeenCalledOnce()
+    expect(refresh).toHaveBeenCalledTimes(2)
   })
 })

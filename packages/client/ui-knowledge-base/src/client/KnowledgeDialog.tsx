@@ -22,9 +22,11 @@ export type KnowledgeDialogProps =
  * @returns the modal and its loading, empty, and error states.
  */
 export function KnowledgeDialog({
-  useDialog, dismiss, toggle, selectAll, confirm, retry, maxSpaces, errorText, t,
+  useDialog, dismiss, toggle, selectTeam, selectAll, confirm, retry, maxSpaces, errorText, t,
 }: KnowledgeDialogProps) {
   const state = useDialog(value => value)
+  const teams = state.teams ?? []
+  const teamId = state.teamId ?? ''
   const [query, setQuery] = useState('')
   const filtered = useMemo(
     () => arrangeKnowledgeSpaces(state.spaces, query),
@@ -60,6 +62,18 @@ export function KnowledgeDialog({
     >
       <div className={css.body}>
         <section className={css.catalog} aria-label={t('panel.title')}>
+          <label className={css.teamPicker}>
+            <span>{t('dialog.team')}</span>
+            <select
+              value={teamId}
+              disabled={state.loading || state.saving || teams.length === 0}
+              onChange={(event) => { void selectTeam(event.target.value) }}
+            >
+              {teams.map(team => (
+                <option key={team.teamId} value={team.teamId}>{team.name}</option>
+              ))}
+            </select>
+          </label>
           <input
             className={css.search}
             type="search"

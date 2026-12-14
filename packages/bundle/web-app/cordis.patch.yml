@@ -71,8 +71,10 @@
       config:
         baseUrl: !!js process.env.KB_INTEGRATION_BASE_URL ?? 'http://127.0.0.1:3010'
         uiUrl: !!js process.env.KB_INTEGRATION_UI_URL ?? 'http://127.0.0.1:3010/dataset/list'
+        teamUiUrl: !!js process.env.KB_TEAM_UI_URL ?? 'http://127.0.0.1:3010/team'
         workspaceId: !!js process.env.KB_INTEGRATION_WORKSPACE_ID ?? 'ws_compose_local'
         apiKeyEnv: KB_INTEGRATION_API_KEY
+        bridgeSecretEnv: KB_DSH_BRIDGE_SECRET
         maxFragments: 8
         tokenBudget: 4000
         maxSpaces: 20
@@ -80,6 +82,9 @@
 
     - id: ui-knowledge-base
       name: '@deepseek-ai/dsh-client-ui-knowledge-base'
+
+    - id: ui-team-management
+      name: '@deepseek-ai/dsh-client-ui-team-management'
 
     # Browser Session export: `/export` command plus the shared download dialog.
     - id: session-log-download

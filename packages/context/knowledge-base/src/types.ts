@@ -14,6 +14,8 @@ export interface KnowledgeSpaceSummary {
 
 /** Current per-Session knowledge binding. */
 export interface KnowledgeBaseBinding {
+  /** Team that owns every selected Space. */
+  readonly teamId?: string | undefined
   /** Selected searchable Space ids in selection order. */
   readonly spaceIds: readonly string[]
   /** Opaque compare-and-set revision. */
@@ -25,6 +27,7 @@ export interface KnowledgeBaseBinding {
 /** List accessible knowledge nodes for one live Session. */
 export interface KnowledgeSpacesRequest {
   readonly sessionId: SessionId
+  readonly teamId?: string | undefined
 }
 
 /** Accessible nodes for the picker. */
@@ -35,6 +38,7 @@ export interface KnowledgeSpacesValue {
 /** Replace the selected Space set after comparing the observed revision. */
 export interface KnowledgeBindRequest {
   readonly sessionId: SessionId
+  readonly teamId?: string | undefined
   readonly spaceIds: readonly string[]
   readonly ifRevision: string | null
 }
@@ -49,7 +53,36 @@ export interface KnowledgeClearRequest {
 export interface KnowledgeInfoValue {
   readonly configured: boolean
   readonly uiUrl: string
+  readonly teamUiUrl: string
   readonly maxSpaces: number
+}
+
+/** Open a one-use knowledge workspace for the currently signed-in account. */
+export interface KnowledgeLaunchRequest {
+  readonly target: 'knowledge' | 'team'
+  readonly teamId: string
+  readonly invitationId?: string
+  readonly parentOrigin: string
+}
+
+/** A team membership or pending invitation visible to the current account. */
+export interface KnowledgeTeamSummary {
+  readonly teamId: string
+  readonly invitationId?: string
+  readonly name: string
+  readonly ownerMemberId?: string
+  readonly memberId?: string
+  readonly status?: 'active' | 'archived' | 'pending'
+  readonly expiresAt?: string
+}
+
+export interface KnowledgeTeamsValue {
+  readonly teams: readonly KnowledgeTeamSummary[]
+  readonly invitations: readonly KnowledgeTeamSummary[]
+}
+
+export interface KnowledgeLaunchValue {
+  readonly url: string
 }
 
 /** One stable untrusted reference fragment returned by the knowledge API. */
@@ -119,5 +152,12 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'knowledge-base/binding-conflict': { readonly current: KnowledgeBaseBinding | null }
     'knowledge-base/persistence-unavailable': {}
     'knowledge-base/space-unavailable': { readonly spaceIds: readonly string[] }
+    'knowledge-base/account-required': {}
+    'knowledge-base/bridge-not-configured': {}
+    'knowledge-base/dependency-unavailable': {
+      readonly upstreamCode?: string
+      readonly httpStatus?: number
+      readonly requestId?: string
+    }
   }
 }

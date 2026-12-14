@@ -4,7 +4,11 @@ import type {} from '@deepseek-ai/dsh-knowledge-base/remote'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
-import type { KnowledgeBaseBinding, KnowledgeSpaceSummary } from '@deepseek-ai/dsh-knowledge-base/types'
+import type {
+  KnowledgeBaseBinding,
+  KnowledgeSpaceSummary,
+  KnowledgeTeamSummary,
+} from '@deepseek-ai/dsh-knowledge-base/types'
 
 /** Browser state for one Session's knowledge picker. */
 export interface KnowledgeDialogState {
@@ -12,6 +16,8 @@ export interface KnowledgeDialogState {
   readonly loading: boolean
   readonly saving: boolean
   readonly spaces: readonly KnowledgeSpaceSummary[]
+  readonly teams?: readonly KnowledgeTeamSummary[]
+  readonly teamId?: string
   readonly selected: readonly string[]
   readonly error: 'load' | 'save' | null
   readonly ifRevision: string | null
@@ -22,6 +28,8 @@ const EMPTY: KnowledgeDialogState = Object.freeze({
   loading: false,
   saving: false,
   spaces: [],
+  teams: [],
+  teamId: '',
   selected: [],
   error: null,
   ifRevision: null,
@@ -70,6 +78,16 @@ export class KnowledgeDialogController implements HostObservable<KnowledgeDialog
     if (this.disposed || Object.is(this.state, next)) return
     this.state = Object.freeze(next)
     for (const listener of this.listeners) listener()
+  }
+
+  private settleLoadFailure(pending: AbortController, error: unknown): void {
+    if (this.pending !== pending || this.disposed || pending.signal.aborted) return
+    this.error = failureText(error, 'knowledge-base/load-failed')
+    this.publish({ ...this.state, loading: false, error: 'load' })
+  }
+
+  private releasePending(pending: AbortController): void {
+    if (this.pending === pending) this.pending = undefined
   }
 
   /**
@@ -181,6 +199,7 @@ export class KnowledgeDialogController implements HostObservable<KnowledgeDialog
       } else {
         remoteValue(await this.remote.bind({
           sessionId: this.sessionId,
+          teamId: this.state.teamId,
           spaceIds: this.state.selected,
           ifRevision: this.state.ifRevision,
         }))
@@ -208,27 +227,91 @@ export class KnowledgeDialogController implements HostObservable<KnowledgeDialog
     const pending = new AbortController()
     this.pending = pending
     try {
+      const teamsResult = typeof this.remote.teams === 'function'
+        ? remoteValue(await this.remote.teams(pending.signal))
+        : {
+          teams: [{ teamId: 'default', name: 'Default', status: 'active' as const }],
+          invitations: [],
+        }
+      if (this.pending !== pending) return
+      const availableTeams = new Set(teamsResult.teams.map(team => team.teamId))
+      const preferred = this.bindingOf()?.teamId
+      const teamId = preferred !== undefined && availableTeams.has(preferred)
+        ? preferred
+        : teamsResult.teams[0]?.teamId ?? ''
+      if (teamId.length === 0) {
+        this.publish({
+          ...this.state,
+          loading: false,
+          teams: teamsResult.teams,
+          teamId: '',
+          spaces: [],
+          selected: [],
+          error: null,
+        })
+        return
+      }
       const result = remoteValue(await this.remote.spaces(
-        { sessionId: this.sessionId },
+        { sessionId: this.sessionId, teamId },
         pending.signal,
       ))
-      if (this.pending !== pending || this.disposed) return
+      if (this.pending !== pending) return
+      const binding = this.bindingOf()
+      const keepSelection = binding?.teamId === teamId
       const available = new Set(
         result.spaces.filter(space => space.kind === 'space').map(space => space.id),
       )
       this.publish({
         ...this.state,
         loading: false,
+        teams: teamsResult.teams,
+        teamId,
         spaces: result.spaces,
-        selected: this.state.selected.filter(id => available.has(id)),
+        selected: keepSelection ? this.state.selected.filter(id => available.has(id)) : [],
         error: null,
       })
     } catch (error) {
-      if (this.pending !== pending || this.disposed || pending.signal.aborted) return
-      this.error = failureText(error, 'knowledge-base/load-failed')
-      this.publish({ ...this.state, loading: false, error: 'load' })
+      this.settleLoadFailure(pending, error)
     } finally {
-      if (this.pending === pending) this.pending = undefined
+      this.releasePending(pending)
+    }
+  }
+
+  /**
+   * Switch the picker to another team and reload its Spaces.
+   * @param teamId - active team selected by the user.
+   * @returns after the team catalog settles.
+   */
+  async selectTeam(teamId: string): Promise<void> {
+    if (this.state.loading || this.state.saving || this.state.teamId === teamId) return
+    this.pending?.abort()
+    this.publish({
+      ...this.state,
+      loading: true,
+      teamId,
+      spaces: [],
+      selected: [],
+      error: null,
+    })
+    const pending = new AbortController()
+    this.pending = pending
+    try {
+      const result = remoteValue(await this.remote.spaces(
+        { sessionId: this.sessionId, teamId },
+        pending.signal,
+      ))
+      if (this.pending !== pending || this.disposed) return
+      this.publish({
+        ...this.state,
+        loading: false,
+        spaces: result.spaces,
+        selected: [],
+        error: null,
+      })
+    } catch (error) {
+      this.settleLoadFailure(pending, error)
+    } finally {
+      this.releasePending(pending)
     }
   }
 
@@ -249,7 +332,7 @@ export interface KnowledgePanelState {
   readonly configured: boolean
   readonly maxSpaces: number
   readonly loading: boolean
-  readonly error: boolean
+  readonly error: 'load' | 'account' | 'dependency' | null
 }
 
 /** Browser controller for the management iframe URL. */
@@ -259,7 +342,7 @@ export class KnowledgePanelController implements HostObservable<KnowledgePanelSt
     configured: false,
     maxSpaces: 20,
     loading: true,
-    error: false,
+    error: null,
   })
   private readonly listeners = new Set<() => void>()
   private disposed = false
@@ -283,18 +366,49 @@ export class KnowledgePanelController implements HostObservable<KnowledgePanelSt
    * @returns after the refresh settles.
    */
   async refresh(): Promise<void> {
-    this.publish({ ...this.state, loading: true, error: false })
+    this.publish({ ...this.state, loading: true, error: null })
     try {
       const info = remoteValue(await this.remote.info())
+      if (!info.configured) {
+        this.publish({
+          url: '',
+          configured: false,
+          maxSpaces: info.maxSpaces,
+          loading: false,
+          error: null,
+        })
+        return
+      }
+      const teams = remoteValue(await this.remote.teams(new AbortController().signal))
+      const teamId = teams.teams[0]?.teamId
+      const launch = teamId === undefined
+        ? { url: info.uiUrl }
+        : remoteValue(
+          await this.remote.open({
+            target: 'knowledge',
+            teamId,
+            parentOrigin: globalThis.location.origin,
+          }),
+        )
       this.publish({
-        url: info.uiUrl,
+        url: launch.url,
         configured: info.configured,
         maxSpaces: info.maxSpaces,
         loading: false,
-        error: false,
+        error: null,
       })
-    } catch {
-      this.publish({ ...this.state, loading: false, error: true })
+    } catch (error) {
+      this.publish({
+        ...this.state,
+        loading: false,
+        error:
+          error instanceof Error && error.message.includes('KNOWLEDGE_BASE_ACCOUNT_REQUIRED')
+            ? 'account'
+            : error instanceof Error &&
+                error.message.includes('knowledge-base/dependency-unavailable')
+              ? 'dependency'
+              : 'load',
+      })
     }
   }
 

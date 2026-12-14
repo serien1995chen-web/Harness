@@ -19,6 +19,7 @@
     { "path": "../ui-session-panel" },
     { "path": "../ui-sidebar" },
     { "path": "../ui-slots" },
+    { "path": "../ui-theme/tsconfig.client.json" },
     { "path": "../../core/session" }
   ]
 }

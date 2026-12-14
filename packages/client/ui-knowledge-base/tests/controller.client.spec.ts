@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import { KnowledgeDialogController } from '../src/client/controller'
+import {
+  KnowledgeDialogController,
+  KnowledgePanelController,
+} from '../src/client/controller'
 
 const sessionId = 'session-1' as SessionId
 const spaces = [
@@ -25,12 +28,14 @@ const spaces = [
 function fixture(options: { bindFails?: boolean; loadFails?: boolean } = {}) {
   const bind = vi.fn(async () => options.bindFails
     ? { ok: false as const, error: { code: 'gateway/internal', message: 'save failed', details: {} } }
-    : { ok: true as const, value: { spaceIds: ['space-a'], revision: 'r1', updatedAt: 1 } })
+    : { ok: true as const, value: { teamId: 'team-a', spaceIds: ['space-a'], revision: 'r1', updatedAt: 1 } })
   const clear = vi.fn(async () => ({ ok: true as const, value: undefined }))
   const loadSpaces = vi.fn(async () => options.loadFails
     ? { ok: false as const, error: { code: 'gateway/down', message: 'load failed', details: {} } }
     : { ok: true as const, value: { spaces } })
+  const teams = vi.fn(async () => ({ ok: true as const, value: { teams: [{ teamId: 'team-a', name: 'Team A', status: 'active' as const }], invitations: [] } }))
   const remote = {
+    teams,
     spaces: loadSpaces,
     info: vi.fn(async () => ({
       ok: true as const,
@@ -53,6 +58,7 @@ describe('knowledge dialog controller', () => {
     await expect(controller.confirm()).resolves.toBe(true)
     expect(bind).toHaveBeenCalledWith({
       sessionId,
+      teamId: 'team-a',
       spaceIds: ['space-a'],
       ifRevision: null,
     })
@@ -94,7 +100,7 @@ describe('knowledge dialog controller', () => {
 
   it('rejects select-all above the cap without changing the draft', async () => {
     const { remote } = fixture()
-    const binding = { spaceIds: ['space-a'], revision: 'r1', updatedAt: 1 }
+    const binding = { teamId: 'team-a', spaceIds: ['space-a'], revision: 'r1', updatedAt: 1 }
     const controller = new KnowledgeDialogController(remote as never, sessionId, () => binding)
     controller.open()
     await vi.waitFor(() => { expect(controller.getSnapshot().loading).toBe(false) })
@@ -126,5 +132,35 @@ describe('knowledge dialog controller', () => {
 
     await first.clearCurrent('revision-1')
     expect(clear).toHaveBeenCalledWith({ sessionId, ifRevision: 'revision-1' })
+  })
+})
+
+describe('knowledge management panel controller', () => {
+  it('classifies a bootstrap dependency failure without losing retryability', async () => {
+    const controller = new KnowledgePanelController({
+      info: vi.fn(async () => ({
+        ok: true as const,
+        value: {
+          configured: true,
+          uiUrl: 'http://knowledge.test/dataset/list',
+          teamUiUrl: 'http://knowledge.test/team',
+          maxSpaces: 20,
+        },
+      })),
+      teams: vi.fn(async () => ({
+        ok: false as const,
+        error: {
+          code: 'knowledge-base/dependency-unavailable',
+          message: 'knowledge API bootstrap failed',
+          details: { upstreamCode: 'KNOWLEDGE_INTERNAL_ERROR', httpStatus: 500 },
+        },
+      })),
+      open: vi.fn(),
+    } as never)
+    await controller.refresh()
+    expect(controller.getSnapshot()).toMatchObject({
+      loading: false,
+      error: 'dependency',
+    })
   })
 })

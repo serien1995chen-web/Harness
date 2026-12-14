@@ -9,6 +9,7 @@
     "src/index.ts",
     "src/binding.ts",
     "src/config.ts",
+    "src/dsh-assertion.ts",
     "src/error.ts",
     "src/http.ts",
     "src/prompt.ts",

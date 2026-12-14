@@ -23,14 +23,16 @@ This package binds selected knowledge Spaces to individual Sessions and retrieve
 
 ## Use this package
 
-Mount the package in the Web profile with `KB_INTEGRATION_API_KEY` present in the Host credential provider. The configured API key must carry `knowledge:read` and `knowledge:search`; `KB_INTEGRATION_SPACE_IDS` may scope it to selected Spaces.
+Mount the package in the Web profile with `KB_DSH_BRIDGE_SECRET` configured. Interactive browser and retrieval requests use short-lived HMAC assertions signed for the current DeepSeek account; `KB_INTEGRATION_API_KEY` remains available only for explicit headless or automated deployments.
 
 | Field | Default | Meaning |
 |---|---|---|
 | `baseUrl` | `http://127.0.0.1:3010` | Knowledge API origin |
 | `uiUrl` | `http://127.0.0.1:3010/dataset/list` | Management workspace embedded by the Client package |
+| `teamUiUrl` | `http://127.0.0.1:3010/team` | Team-management workspace embedded by the Client package |
 | `workspaceId` | `ws_compose_local` | `X-Workspace-Id` value |
 | `apiKeyEnv` | `KB_INTEGRATION_API_KEY` | Credential reference resolved per request |
+| `bridgeSecretEnv` | `KB_DSH_BRIDGE_SECRET` | Shared signing secret for DSH account assertions |
 | `maxFragments` | `8` | Maximum fragments passed to one model step |
 | `tokenBudget` | `4000` | Retrieval budget |
 | `maxSpaces` | `20` | Maximum selected Spaces per Session |
@@ -42,7 +44,9 @@ Mount the package in the Web profile with `KB_INTEGRATION_API_KEY` present in th
 
 ## Understand the implementation
 
-The Host Remote exposes `info`, `spaces`, `bind`, and `clear`. Every selection is revalidated against the configured integration Key before it is appended. Retrieval runs from `agent/pre-step` only when newly admitted messages contain a human `user` source and the Session has a non-empty binding.
+The Host Remote exposes `info`, `teams`, `open`, `spaces`, `bind`, and `clear`. `open` creates a short-lived, single-use browser handoff for the signed-in DeepSeek account and signs the expected parent origin; selecting a pending invitation carries its opaque invitation ID without exposing the one-time invitation secret to Client plugins. The first team listing for an account with no active membership creates one deterministic personal team. Every selection is revalidated against the current account before it is appended. Retrieval runs from `agent/pre-step` only when newly admitted messages contain a human `user` source and the Session has a non-empty binding.
+
+An existing team never grants membership through a generic launch. A non-member account can only enter pending team state when the signed account, team, invitation, and expiry match. The knowledge platform upgrades the resulting console session after acceptance.
 
 Authorization and all-Space failures are terminal for the current turn. User cancellation remains cancellation rather than a knowledge failure. A partial response with usable fragments continues, adds its degraded reasons to the evidence snapshot, and records a user-visible notice naming the failed Spaces and safe upstream reasons. The aggregation result honors the configured fragment limit through the API contract.
 
@@ -69,7 +73,7 @@ Each retrieval appends after existing history and therefore preserves the reusab
 
 ## Known Limitations and Deferred Work
 
-- Harness currently has a single-owner Web principal. Space visibility is enforced for the deployment integration API key, not for individually signed-in end users.
+- Automated profile access still uses the deployment integration API key while interactive DSH sessions use signed account assertions and team invitations. Team and ACL business remain in the knowledge platform; Harness bridges the current DeepSeek account, team context, and launch ticket.
 
 ### Dev Note
 

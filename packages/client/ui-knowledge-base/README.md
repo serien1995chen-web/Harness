@@ -33,7 +33,7 @@ The picker distinguishes loading, empty access, no search matches, save failure,
 
 One `KnowledgeDialogController` owns each Session's draft and save lifecycle. The current committed binding is read from `knowledgeBaseBinding`; the draft is never committed as a client-only global setting.
 
-The management panel reads `knowledgeBase.info()` for its runtime URL and credential-configured state. It never receives the API key. The embedded knowledge application removes its own navigation when iframe-hosted, while a standalone page keeps the complete management UI.
+The management panel requests a fresh short-lived, single-use browser launch URL whenever it mounts or retries. It never receives the API key. Loading ends only after the iframe load event and a versioned ready message; Harness then shares the active light/dark mode, semantic colors, font family, font size, and line height. The embedded knowledge application removes its own navigation when iframe-hosted, while a standalone page keeps the complete management UI.
 
 ## Further exploration
 
@@ -59,7 +59,7 @@ No direct effect until the Host appends retrieved evidence.
 
 ## Known Limitations and Deferred Work
 
-- The management page is embedded with an iframe and therefore retains the knowledge platform's authentication and lifecycle. Browsers can hide DNS, TLS, mixed-content, CSP, and frame-policy failures, so the panel's error event and 12-second load deadline provide best-effort detection.
+- The management page is embedded with an iframe and therefore retains the knowledge platform's authentication and lifecycle. Parent-origin validation protects theme and team-switch messages. The business ready message provides definitive startup confirmation; browsers can still hide DNS, TLS, mixed-content, CSP, and frame-policy failures, so a 12-second deadline remains as a timeout fallback. Backend dependency failures are reported separately from account and transport failures.
 
 ### Dev Note
 
