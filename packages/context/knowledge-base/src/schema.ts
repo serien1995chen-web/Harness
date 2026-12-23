@@ -1,6 +1,10 @@
 import { z } from 'zod'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import type { KnowledgeBaseBinding } from './types.ts'
+import type {
+  KnowledgeBaseBinding,
+  ProductSkillBinding,
+  ResolvedProductSkill,
+} from './types.ts'
 
 const spaceId = z.string().min(1)
 const timestamp = z.number().int().nonnegative()
@@ -12,6 +16,81 @@ export const bindingSchema: z.ZodType<KnowledgeBaseBinding> = z.object({
   spaceIds: z.array(spaceId).max(20),
   revision: z.string().min(1),
   updatedAt: timestamp,
+}).strict()
+
+const productSkillReferenceSchema = z.object({
+  id: z.string().min(1),
+  kind: z.enum(['market', 'personal']),
+  version: z.number().int().positive(),
+  name: z.string().min(1),
+}).strict()
+
+/** Persisted and projected per-Session product skill selection. */
+export const productSkillBindingSchema: z.ZodType<ProductSkillBinding> = z.object({
+  teamId: z.string().min(1),
+  skills: z.array(productSkillReferenceSchema).max(12),
+  revision: z.string().min(1),
+  updatedAt: timestamp,
+}).strict()
+
+/** Remote request replacing one Session's product skill selection. */
+export const productSkillBindRequestSchema = z.object({
+  sessionId,
+  teamId: z.string().min(1).optional(),
+  skills: z.array(productSkillReferenceSchema).max(12),
+  ifRevision: z.string().min(1).nullable(),
+}).strict().superRefine((value, context) => {
+  if (new Set(value.skills.map(skill => skill.id)).size !== value.skills.length) {
+    context.addIssue({
+      code: 'custom',
+      path: ['skills'],
+      message: 'skill ids must be unique',
+    })
+  }
+})
+
+/** Remote request listing selectable personal skills. */
+export const productSkillsRequestSchema = z.object({
+  sessionId,
+  teamId: z.string().min(1).optional(),
+}).strict()
+
+/** Remote request clearing one Session's product skill selection. */
+export const productSkillClearRequestSchema = z.object({
+  sessionId,
+  ifRevision: z.string().min(1).nullable(),
+}).strict()
+
+/** Remote request starting a fresh Session with one enabled skill. */
+export const productSkillLaunchRequestSchema = z.object({
+  sessionId,
+  teamId: z.string().min(1).optional(),
+  skillId: z.string().min(1),
+}).strict()
+
+/** Browser-safe product skill row. */
+export const productSkillSummarySchema = z.object({
+  id: z.string().min(1),
+  kind: z.enum(['market', 'personal']),
+  source: z.enum(['market', 'upload', 'generated']),
+  name: z.string().min(1),
+  description: z.string(),
+  version: z.number().int().nonnegative(),
+  enabled: z.boolean(),
+  installed: z.boolean(),
+}).strict()
+
+/** Resolved immutable files and definition for one selected skill. */
+export const resolvedProductSkillSchema: z.ZodType<ResolvedProductSkill> = z.object({
+  id: z.string().min(1),
+  kind: z.enum(['market', 'personal']),
+  name: z.string().min(1),
+  description: z.string(),
+  version: z.number().int().positive(),
+  files: z.array(z.object({
+    path: z.string().min(1),
+    contentBase64: z.string(),
+  }).strict()).min(1),
 }).strict()
 
 /** Remote request naming the live Session whose picker is open. */
@@ -62,11 +141,12 @@ export const infoValueSchema = z.object({
   configured: z.boolean(),
   uiUrl: z.string().min(1),
   teamUiUrl: z.string().min(1),
+  skillUiUrl: z.string().min(1),
   maxSpaces: z.number().int().min(1).max(20),
 }).strict()
 
 export const launchRequestSchema = z.object({
-  target: z.enum(['knowledge', 'team']),
+  target: z.enum(['knowledge', 'team', 'skills']),
   teamId: z.string().min(1),
   invitationId: z.string().min(1).optional(),
   parentOrigin: z.url().refine((value) => {

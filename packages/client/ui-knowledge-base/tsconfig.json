@@ -20,6 +20,7 @@
     { "path": "../ui-sidebar" },
     { "path": "../ui-slots" },
     { "path": "../ui-theme/tsconfig.client.json" },
+    { "path": "../ui-workspace/tsconfig.client.json" },
     { "path": "../../core/session" }
   ]
 }

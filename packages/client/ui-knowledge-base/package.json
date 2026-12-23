@@ -1,6 +1,6 @@
 {
   "name": "@deepseek-ai/dsh-client-ui-knowledge-base",
-  "description": "Knowledge-base picker, Session panel summary, and embedded management workspace for DeepSeek Harness",
+  "description": "Knowledge-base and product-skill selection with embedded management workspaces for DeepSeek Harness",
   "version": "0.2.3-alpha.3",
   "publishConfig": {
     "access": "public"
@@ -69,6 +69,7 @@
     "@deepseek-ai/dsh-client-ui-sidebar": "workspace:*",
     "@deepseek-ai/dsh-client-ui-slots": "workspace:*",
     "@deepseek-ai/dsh-client-ui-theme": "workspace:*",
+    "@deepseek-ai/dsh-client-ui-workspace": "workspace:*",
     "@deepseek-ai/dsh-knowledge-base": "workspace:*",
     "@deepseek-ai/dsh-session": "workspace:*",
     "@deepseek-ai/dsh-typert-protocol": "workspace:*",

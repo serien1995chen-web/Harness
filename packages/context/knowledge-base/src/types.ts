@@ -54,12 +54,13 @@ export interface KnowledgeInfoValue {
   readonly configured: boolean
   readonly uiUrl: string
   readonly teamUiUrl: string
+  readonly skillUiUrl: string
   readonly maxSpaces: number
 }
 
 /** Open a one-use knowledge workspace for the currently signed-in account. */
 export interface KnowledgeLaunchRequest {
-  readonly target: 'knowledge' | 'team'
+  readonly target: 'knowledge' | 'team' | 'skills'
   readonly teamId: string
   readonly invitationId?: string
   readonly parentOrigin: string
@@ -83,6 +84,76 @@ export interface KnowledgeTeamsValue {
 
 export interface KnowledgeLaunchValue {
   readonly url: string
+}
+
+/** One immutable product skill selected by a Session. */
+export interface ProductSkillReference {
+  readonly id: string
+  readonly kind: 'market' | 'personal'
+  readonly version: number
+  readonly name: string
+}
+
+/** Current per-Session product skill binding. */
+export interface ProductSkillBinding {
+  readonly teamId: string
+  readonly skills: readonly ProductSkillReference[]
+  readonly revision: string
+  readonly updatedAt: number
+}
+
+/** Enabled personal skills available to the composer picker. */
+export interface ProductSkillSummary {
+  readonly id: string
+  readonly kind: 'market' | 'personal'
+  readonly source: 'market' | 'upload' | 'generated'
+  readonly name: string
+  readonly runtimeName?: string | undefined
+  readonly description: string
+  readonly version: number
+  readonly sourceVersion: number
+  readonly enabled: boolean
+  readonly installed: boolean
+}
+
+export interface ProductSkillsRequest {
+  readonly sessionId: SessionId
+  readonly teamId?: string | undefined
+}
+
+export interface ProductSkillsValue {
+  readonly skills: readonly ProductSkillSummary[]
+}
+
+export interface ProductSkillBindRequest {
+  readonly sessionId: SessionId
+  readonly teamId?: string | undefined
+  readonly skills: readonly ProductSkillReference[]
+  readonly ifRevision: string | null
+}
+
+export interface ProductSkillClearRequest {
+  readonly sessionId: SessionId
+  readonly ifRevision: string | null
+}
+
+export interface ProductSkillLaunchRequest {
+  readonly sessionId: SessionId
+  readonly teamId?: string | undefined
+  readonly skillId: string
+}
+
+/** One fixed skill version returned for a selected Session binding. */
+export interface ResolvedProductSkill {
+  readonly id: string
+  readonly kind: 'market' | 'personal'
+  readonly name: string
+  readonly description: string
+  readonly version: number
+  readonly files: readonly {
+    readonly path: string
+    readonly contentBase64: string
+  }[]
 }
 
 /** One stable untrusted reference fragment returned by the knowledge API. */
@@ -121,6 +192,8 @@ declare module '@deepseek-ai/dsh-session/types' {
   interface SessionEventMap {
     /** Log-only current knowledge-base selection; an empty set means unbound. */
     'knowledge-base/binding-set': KnowledgeBaseBinding
+    /** Log-only product skill selection; an empty set means unbound. */
+    'product-skills/binding-set': ProductSkillBinding
   }
 }
 
@@ -128,12 +201,15 @@ declare module '@deepseek-ai/dsh-session-projection/types' {
   interface SessionProjectionMap {
     /** Current knowledge binding, or null before selection and after clearing. */
     knowledgeBaseBinding: KnowledgeBaseBinding | null
+    /** Current product skill binding, or null before selection and after clearing. */
+    productSkillsBinding: ProductSkillBinding | null
   }
 }
 
 declare module '@deepseek-ai/dsh-llm' {
   interface MessageSourceMap {
     'knowledge-base': { kind: 'knowledge-base' } & ContextFormed
+    'product-skills': { kind: 'product-skills' } & ContextFormed
   }
 }
 
@@ -159,5 +235,9 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
       readonly httpStatus?: number
       readonly requestId?: string
     }
+    'product-skills/session-unavailable': { readonly sessionId: SessionId }
+    'product-skills/binding-conflict': { readonly current: ProductSkillBinding | null }
+    'product-skills/persistence-unavailable': {}
+    'product-skills/not-configured': {}
   }
 }

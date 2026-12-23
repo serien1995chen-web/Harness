@@ -4,7 +4,12 @@ import { z } from 'zod'
 import type { Config } from './config.ts'
 import { KnowledgeBaseError } from './error.ts'
 import { retrievalSchema, spaceSummarySchema } from './schema.ts'
-import type { KnowledgeRetrieval, KnowledgeSpaceSummary } from './types.ts'
+import type {
+  KnowledgeRetrieval,
+  KnowledgeSpaceSummary,
+  ProductSkillSummary,
+  ResolvedProductSkill,
+} from './types.ts'
 import type { KnowledgeTeamSummary } from './types.ts'
 
 const pageInfoSchema = z.object({
@@ -142,6 +147,9 @@ export class KnowledgeBaseHttpClient {
       headers.set('accept', 'application/json')
       headers.set('authorization', auth.authorization)
       headers.set('x-workspace-id', auth.workspaceId)
+      if (typeof init.body === 'string' && !headers.has('content-type')) {
+        headers.set('content-type', 'application/json')
+      }
       if (idempotencyKey !== undefined) headers.set('idempotency-key', idempotencyKey)
       const response = await fetch(`${this.baseUrl}${path}`, {
         ...init,
@@ -370,5 +378,211 @@ export class KnowledgeBaseHttpClient {
         expiresAt: invitation.expiresAt,
       })),
     }
+  }
+
+  /**
+   * List enabled personal skills that the current Session may select.
+   * @param teamId - team whose personal skill namespace is queried.
+   * @param signal - caller cancellation.
+   * @param auth - Host-owned authorization header.
+   * @returns normalized enabled personal skills.
+   */
+  async listProductSkills(
+    teamId: string,
+    signal: AbortSignal,
+    auth: { readonly authorization: string; readonly workspaceId: string },
+  ): Promise<ProductSkillSummary[]> {
+    const raw = await this.request('/v1/skills/selectable', {
+      method: 'GET',
+    }, signal, { ...auth, workspaceId: teamId })
+    const parsed = z.looseObject({
+      success: z.literal(true),
+      data: z.array(z.looseObject({
+        id: z.string().min(1),
+        kind: z.enum(['market', 'personal']),
+        source: z.enum(['market', 'upload', 'generated']),
+        name: z.string().min(1),
+        runtimeName: z.string().min(1).optional(),
+        description: z.string(),
+        version: z.number().int().nonnegative(),
+        sourceVersion: z.number().int().positive(),
+        enabled: z.boolean(),
+        installed: z.boolean(),
+      })),
+    }).safeParse(raw)
+    if (!parsed.success) {
+      throw new KnowledgeBaseError(
+        'Skill API returned an invalid personal skill list',
+        'KNOWLEDGE_BASE_INVALID_RESPONSE',
+        { cause: parsed.error },
+      )
+    }
+    return parsed.data.data
+  }
+
+  /**
+   * Resolve selected product skills to fixed immutable versions.
+   * @param teamId - team whose personal and installed permissions apply.
+   * @param references - Session-bound skill ids and versions.
+   * @param signal - caller cancellation.
+   * @param auth - Host-owned authorization header.
+   * @returns available definitions and revoked ids.
+   */
+  async resolveProductSkills(
+    teamId: string,
+    references: readonly { readonly id: string; readonly kind: 'market' | 'personal'; readonly version: number }[],
+    signal: AbortSignal,
+    auth: { readonly authorization: string; readonly workspaceId: string },
+  ): Promise<{ readonly items: readonly ResolvedProductSkill[]; readonly revoked: readonly string[] }> {
+    const raw = await this.request('/v1/skills/resolve', {
+      method: 'POST',
+      body: JSON.stringify({ references }),
+    }, signal, { ...auth, workspaceId: teamId })
+    const parsed = z.looseObject({
+      success: z.literal(true),
+      data: z.object({
+        items: z.array(z.looseObject({
+          id: z.string().min(1),
+          kind: z.enum(['market', 'personal']),
+          name: z.string().min(1),
+          description: z.string(),
+          version: z.number().int().positive(),
+          files: z.array(z.object({
+            path: z.string().min(1),
+            contentBase64: z.string(),
+          }).strict()).min(1),
+        })),
+        revoked: z.array(z.string()),
+      }).strict(),
+    }).safeParse(raw)
+    if (!parsed.success) {
+      throw new KnowledgeBaseError(
+        'Skill API returned an invalid resolved skill list',
+        'KNOWLEDGE_BASE_INVALID_RESPONSE',
+        { cause: parsed.error },
+      )
+    }
+    return parsed.data.data
+  }
+
+  /**
+   * Commit a validated skill created by the model through Host tools.
+   * @param teamId - team that will own the personal skill.
+   * @param input - generated package contents and descriptive metadata.
+   * @param signal - caller cancellation.
+   * @param auth - Host-owned authorization header.
+   * @returns the committed personal skill.
+   */
+  async createGeneratedProductSkill(
+    teamId: string,
+    input: {
+      readonly name: string
+      readonly description: string
+      readonly category?: string | undefined
+      readonly files: readonly { readonly path: string; readonly contentBase64: string }[]
+    },
+    signal: AbortSignal,
+    auth: { readonly authorization: string; readonly workspaceId: string },
+  ): Promise<ProductSkillSummary> {
+    const raw = await this.request('/v1/skills/personal', {
+      method: 'POST',
+      body: JSON.stringify({ source: 'generated', ...input }),
+    }, signal, { ...auth, workspaceId: teamId })
+    const parsed = z.looseObject({
+      success: z.literal(true),
+      data: z.looseObject({
+        id: z.string().min(1),
+        kind: z.literal('personal'),
+        source: z.literal('generated'),
+        name: z.string().min(1),
+        runtimeName: z.string().min(1).optional(),
+        description: z.string(),
+        version: z.number().int().positive(),
+        sourceVersion: z.number().int().positive(),
+        enabled: z.literal(true),
+        installed: z.literal(false),
+      }),
+    }).safeParse(raw)
+    if (!parsed.success) {
+      throw new KnowledgeBaseError(
+        'Skill API returned an invalid created skill',
+        'KNOWLEDGE_BASE_INVALID_RESPONSE',
+        { cause: parsed.error },
+      )
+    }
+    return parsed.data.data
+  }
+
+  /**
+   * Synchronize immutable managed native skills into the platform market.
+   * @param teamId - signed team context used by the service assertion.
+   * @param skills - validated definitions and complete resource files.
+   * @param signal - caller cancellation.
+   * @param auth - Host-owned authorization header.
+   * @returns after the platform has committed every version.
+   */
+  async syncManagedMarketSkills(
+    teamId: string,
+    skills: readonly {
+      readonly originKey: string
+      readonly originKind: 'bundled' | 'native' | 'snapshot'
+      readonly delivery: 'platform' | 'native'
+      readonly defaultInstalled: boolean
+      readonly name: string
+      readonly description: string
+      readonly category: 'general-office'
+      readonly files: readonly { readonly path: string; readonly contentBase64: string }[]
+    }[],
+    signal: AbortSignal,
+    auth: { readonly authorization: string; readonly workspaceId: string },
+  ): Promise<void> {
+    const raw = await this.request('/v1/skills/market/sync', {
+      method: 'POST',
+      body: JSON.stringify({ skills }),
+    }, signal, { ...auth, workspaceId: teamId })
+    const parsed = z.looseObject({ success: z.literal(true) }).safeParse(raw)
+    if (!parsed.success) {
+      throw new KnowledgeBaseError(
+        'Skill API returned an invalid native synchronization response',
+        'KNOWLEDGE_BASE_INVALID_RESPONSE',
+        { cause: parsed.error },
+      )
+    }
+  }
+
+  /**
+   * Ask the platform which managed native skill names may enter a Session catalog.
+   * @param teamId - team whose personal installation state applies.
+   * @param names - native skill names currently discovered by Harness.
+   * @param signal - caller cancellation.
+   * @param auth - Host-owned authorization header.
+   * @returns allowed and denied names.
+   */
+  async nativeSkillAccess(
+    teamId: string,
+    names: readonly string[],
+    signal: AbortSignal,
+    auth: { readonly authorization: string; readonly workspaceId: string },
+  ): Promise<{ readonly allowed: readonly string[]; readonly denied: readonly string[] }> {
+    if (names.length === 0) return { allowed: [], denied: [] }
+    const raw = await this.request('/v1/skills/market/access', {
+      method: 'POST',
+      body: JSON.stringify({ names }),
+    }, signal, { ...auth, workspaceId: teamId })
+    const parsed = z.looseObject({
+      success: z.literal(true),
+      data: z.object({
+        allowed: z.array(z.string()),
+        denied: z.array(z.string()),
+      }).strict(),
+    }).safeParse(raw)
+    if (!parsed.success) {
+      throw new KnowledgeBaseError(
+        'Skill API returned an invalid native access decision',
+        'KNOWLEDGE_BASE_INVALID_RESPONSE',
+        { cause: parsed.error },
+      )
+    }
+    return parsed.data.data
   }
 }
