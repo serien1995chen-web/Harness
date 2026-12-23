@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect } from 'react'
 import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import {
   Button,
   EmbeddedWebFrame,
   IconWarningOutlineRegular,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { useEmbeddedPanelRefresh, useEmbeddedPanelTheme } from './embedded-panel-refresh.ts'
 import type { ProductSkillPanelState } from './skill-panel.ts'
 import css from './SkillPanel.module.css'
 
@@ -32,20 +33,8 @@ export function ProductSkillPanel({
   t,
   useTheme,
 }: ProductSkillPanelProps) {
-  const panel = usePanel(value => value)
-  const [revision, setRevision] = useState(0)
-  const [preparing, setPreparing] = useState(true)
-  const mounted = useRef(false)
-  const themeRevision = useTheme(snapshot => snapshot.revision)
-  const colorScheme = useTheme(snapshot => snapshot.active.colorScheme)
-  const fontFamily = useTheme(snapshot => snapshot.fontFamilies.text)
-  const fontSize = useTheme(snapshot => snapshot.fontSizes.text)
-
-  useEffect(() => {
-    if (mounted.current) return
-    mounted.current = true
-    void refresh().finally(() => { setPreparing(false) })
-  }, [refresh])
+  const { panel, preparing, retry, revision } = useEmbeddedPanelRefresh(usePanel, refresh)
+  const theme = useEmbeddedPanelTheme(useTheme)
 
   useEffect(() => {
     if (panel.origin.length === 0) return
@@ -74,12 +63,6 @@ export function ProductSkillPanel({
     return () => { window.removeEventListener('message', onMessage) }
   }, [onAction, panel.origin])
 
-  const retry = (): void => {
-    setRevision(value => value + 1)
-    setPreparing(true)
-    void refresh().finally(() => { setPreparing(false) })
-  }
-
   return (
     <div className={css.page}>
       {(panel.loading || preparing) && <div className={css.state} role="status">{t('panelLoading')}</div>}
@@ -98,10 +81,7 @@ export function ProductSkillPanel({
           loadingLabel={t('panelLoading')}
           failureLabel={t('panelFailed')}
           retryLabel={t('retry')}
-          themeRevision={themeRevision}
-          colorScheme={colorScheme}
-          fontFamily={fontFamily}
-          fontSize={fontSize}
+          {...theme}
           onRetry={retry}
         />
       )}

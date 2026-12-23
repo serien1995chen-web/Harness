@@ -3,7 +3,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import { z } from 'zod'
 import type { Config } from './config.ts'
 import { KnowledgeBaseError } from './error.ts'
-import { retrievalSchema, spaceSummarySchema } from './schema.ts'
+import { resolvedProductSkillSchema, retrievalSchema, spaceSummarySchema } from './schema.ts'
 import type {
   KnowledgeRetrieval,
   KnowledgeSpaceSummary,
@@ -441,17 +441,7 @@ export class KnowledgeBaseHttpClient {
     const parsed = z.looseObject({
       success: z.literal(true),
       data: z.object({
-        items: z.array(z.looseObject({
-          id: z.string().min(1),
-          kind: z.enum(['market', 'personal']),
-          name: z.string().min(1),
-          description: z.string(),
-          version: z.number().int().positive(),
-          files: z.array(z.object({
-            path: z.string().min(1),
-            contentBase64: z.string(),
-          }).strict()).min(1),
-        })),
+        items: z.array(resolvedProductSkillSchema),
         revoked: z.array(z.string()),
       }).strict(),
     }).safeParse(raw)

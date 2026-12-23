@@ -23,8 +23,8 @@ describe('product skill dialog controller', () => {
   it('loads the same Session catalog used by the slash trigger', async () => {
     const remote = fixture()
     const controller = new ProductSkillDialogController(
-      remote.knowledgeBase as never,
-      remote.skills as never,
+      remote.knowledgeBase,
+      remote.skills,
       sessionId,
     )
     controller.open()
@@ -42,8 +42,8 @@ describe('product skill dialog controller', () => {
         error: { code: 'skills/unavailable', message: 'catalog unavailable', details: {} },
       } as never)
     const controller = new ProductSkillDialogController(
-      remote.knowledgeBase as never,
-      remote.skills as never,
+      remote.knowledgeBase,
+      remote.skills,
       sessionId,
     )
     controller.open()
