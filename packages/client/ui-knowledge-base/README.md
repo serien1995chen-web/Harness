@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-This Client plugin adds Knowledge to the composer's Add menu, manages a Session-scoped multi-select binding, reports its count in the Session panel, and hosts the independent knowledge management application in the default main panel. Its single-column picker uses the shared Harness modal, controls, theme tokens, and responsive behavior.
+This Client plugin adds Knowledge and Skills to the composer's Add menu, manages Knowledge bindings, inserts per-message skill references, reports the Knowledge count in the Session panel, and hosts the independent management applications in the main panel. Both pickers use the shared Harness modal, controls, theme tokens, and responsive behavior.
 
 ## Table of Contents
 
@@ -28,6 +28,12 @@ Mount the package beside `ui-commands`, `ui-conversation`, and `ui-session-panel
 ### Interaction states
 
 The picker distinguishes loading, empty access, no search matches, save failure, selection limit, and saving. Folders show their parent path and indent their children; only Spaces have checkboxes. Checking a Space selects it, and unchecking it removes it from the draft. Save failures and selection-limit feedback appear below the selection controls. Closing or failing the save keeps the draft open. Ctrl, Cmd, and Shift key handling belongs to the native checkbox and modal controls.
+
+The Skills picker and the `/` skill group both read the Session's Harness skill catalog. Selecting one row inserts an atomic `/name` reference into the draft and closes the picker; it does not write a Session binding. The reference follows the message when sent and is cleared with the rest of the draft.
+
+The Skills sidebar entry is ordered after Knowledge and embeds the authenticated market and personal-skill workspace. The embedded page can request “use in chat”, “create with Harness”, or catalog refresh through typed, origin-checked parent messages. Use opens a fresh Session with the skill selected in the draft. Create opens a fresh Session with `skill-creator` selected and the skill-authoring prompt already present.
+
+The composer exposes Skills as a direct control after the access-mode controls instead of an entry in the Add menu. Its anchored picker matches the composer width, shows the count of all enabled skills, supports keyboard selection, and never covers the conversation as a centered modal. Selected skills remain inside the composer as removable context chips; closing the picker preserves them for the next submitted message.
 
 ## Understand the implementation
 

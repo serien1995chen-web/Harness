@@ -354,6 +354,11 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
       owner: ComposerAttachmentsOwnerProps
     }
     /**
+     * Compact context tags rendered inside the composer card before the editor.
+     * Fixed overlays must portal because the docked composer contains them.
+     */
+    'conversation.input.context': { kind: 'list'; scope: 'session' }
+    /**
      * Plan control inside the composer tool row; fixed overlays must portal to the document body
      * because the docked composer contains them.
      */
@@ -673,6 +678,7 @@ export interface InputActivityOwnerProps extends InputControlOwnerProps {
 /** Adding a key here changes the default render keys for plugins using ComposerBarProps. */
 const baseComposerChildren = {
   'conversation.input.attachments': { kind: 'single', scope: 'session-maybe' },
+  'conversation.input.context': { kind: 'list', scope: 'session' },
   'conversation.input.overlay': { kind: 'list', scope: 'session' },
   'conversation.input.permission': { kind: 'single', scope: 'session' },
   'conversation.input.left': { kind: 'list', scope: 'session' },

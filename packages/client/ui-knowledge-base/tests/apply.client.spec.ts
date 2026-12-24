@@ -64,6 +64,7 @@ describe('knowledge client contributions', () => {
         configured: true,
         uiUrl: 'http://knowledge.test',
         teamUiUrl: 'http://knowledge.test/team',
+        skillUiUrl: 'http://knowledge.test/skills',
         maxSpaces: 20,
       },
     }))
@@ -73,13 +74,17 @@ describe('knowledge client contributions', () => {
     expect(state.commands[0]).toMatchObject({ name: 'knowledge', ui: { kind: 'action' } })
     expect(state.slots).toEqual([
       expect.objectContaining({ name: 'conversation.input.overlay', id: 'knowledge-base-dialog' }),
+      expect.objectContaining({ name: 'conversation.input.overlay', id: 'product-skills-dialog' }),
+      expect.objectContaining({ name: 'conversation.input.left', id: 'product-skills-trigger' }),
       expect.objectContaining({
         name: 'conversation.session.panel.section',
         id: 'knowledge-base',
         order: 10,
       }),
       expect.objectContaining({ name: 'main', key: 'knowledge-base' }),
+      expect.objectContaining({ name: 'main', key: 'product-skills' }),
       expect.objectContaining({ name: 'sidebar.panellist', id: 'knowledge-base' }),
+      expect.objectContaining({ name: 'sidebar.panellist', id: 'product-skills', order: 15.5 }),
     ])
     expect(state.ctx.remote.knowledgeBase.info).not.toHaveBeenCalled()
 
@@ -93,6 +98,7 @@ describe('knowledge client contributions', () => {
         configured: true,
         uiUrl: 'http://knowledge.test',
         teamUiUrl: 'http://knowledge.test/team',
+        skillUiUrl: 'http://knowledge.test/skills',
         maxSpaces: 20,
       },
     }))

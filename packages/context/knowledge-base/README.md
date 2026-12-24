@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-This package binds selected knowledge Spaces to individual Sessions and retrieves prompt-ready fragments before a user step reaches the language model. It is an HTTP client only: Harness never imports knowledge-base domain code or connects to its Mongo, Postgres, object-storage, or queue services.
+This package binds selected knowledge Spaces to individual Sessions, exposes the platform's enabled personal and market skills through a Session-scoped Harness skill provider, and retrieves prompt-ready knowledge context before a user step reaches the language model. It is an HTTP client only: Harness never imports platform domain code or connects to its Mongo, Postgres, object-storage, or queue services.
 
 ## Table of Contents
 
@@ -41,6 +41,12 @@ Mount the package in the Web profile with `KB_DSH_BRIDGE_SECRET` configured. Int
 ### Binding semantics
 
 `knowledge-base/binding-set` is a log-only Session event. The public `knowledgeBaseBinding` projection is null when the Session is unbound. Binding changes use an opaque revision for compare-and-set updates.
+
+`product-skills/binding-set` stores immutable product-skill ids, sources, versions, names, and the owning team. `productSkillsBinding` is null when empty. The composer lists every installed and enabled market skill plus every enabled personal skill owned by the current account and team. Market skills retain their global availability; selecting one also marks it explicitly for the Session.
+
+Before each model step, the Host resolves selected references against the platform. Currently enabled versions are materialized under a Session-owned temporary directory as read-only files and added as durable user-role skill context. Revoked ids produce a correction notice rather than reusing instructions from history. Materialized scripts never gain permissions; execution remains under the Session sandbox and approval policy.
+
+Opening the Skills workspace synchronizes the bundled `dsh-doc` and `office` definitions plus the user-installed Vercel skills into the platform as versioned market entries. The synchronization reads their real `SKILL.md` and resource directories; registration is idempotent by content digest. Platform access policy then allows a managed native name into the model catalog only while the current account and team have it installed and enabled. Denied or unverifiable managed names cannot bypass the decision through a direct skill lookup, while unrelated native skills continue normally.
 
 ## Understand the implementation
 

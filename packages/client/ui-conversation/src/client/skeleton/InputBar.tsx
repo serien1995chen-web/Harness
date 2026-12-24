@@ -484,6 +484,11 @@ export const InputBar = memo(function InputBar({
             size: imageSizeText(imageLimits.maxImageBytes),
           },
         })}
+        {sessionId === undefined ? null : (
+          <div className={css.context} data-composer-context>
+            {renderSlot('conversation.input.context', {})}
+          </div>
+        )}
         {/* One scrollport, one text surface: the contenteditable grows with
             its content and .scroll — capped at 14 lines in CSS — is the only
             thing that scrolls. Chips are decorator portals inside the same

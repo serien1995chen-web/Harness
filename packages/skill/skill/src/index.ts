@@ -269,6 +269,12 @@ export interface SkillProvider {
   readonly get: (candidate: SkillCandidate, options: SkillLookupOptions) => Promise<SkillDefinition | undefined>
 }
 
+/** Async policy applied after provider merging and before a skill is exposed or loaded. */
+export type SkillAccessPolicy = (
+  skill: SkillSummary,
+  options: SkillViewOptions,
+) => boolean | Promise<boolean>
+
 /** Registration-scoped lifecycle and invalidation capability borrowed by one provider. */
 export interface SkillProviderControl {
   /** Aborts if registration fails or when the exact provider registration is disposed. */
@@ -367,6 +373,7 @@ export class SkillRegistry extends Service {
     () => { this.invalidateCache() },
   )
   private readonly collectCache = new Map<string, Map<string, IndexedCandidate>>()
+  private readonly accessPolicies = new Set<SkillAccessPolicy>()
   private revision = 0
   private nextProviderOrder = 0
   /** Stable identities for cache keys; scope keys are opaque identity-compared objects. */
@@ -463,6 +470,24 @@ export class SkillRegistry extends Service {
   }
 
   /**
+   * Register an access policy that runs after provider merging. Policies are
+   * evaluated for discovery and loading, so a denied skill cannot bypass its
+   * absence from the catalog through a direct lookup.
+   * @param policy - returns whether one merged skill may be exposed to the caller.
+   * @returns the exact Cordis effect disposer that removes the policy.
+   */
+  registerAccessPolicy(policy: SkillAccessPolicy): () => void {
+    const dispose = this.ctx.effect(
+      () => {
+        this.accessPolicies.add(policy)
+        return () => { this.accessPolicies.delete(policy) }
+      },
+      'skills.registerAccessPolicy()',
+    )
+    return () => { void dispose() }
+  }
+
+  /**
    * List invocation-neutral skill summaries for a workspace. Consumers apply
    * model or user invocation policy at their operational boundary. Lookup
    * options and provider candidates are readonly same-process values borrowed
@@ -483,10 +508,15 @@ export class SkillRegistry extends Service {
    */
   async snapshot(options: SkillViewOptions = {}): Promise<SkillCatalogSnapshot> {
     const collected = await this.collect(options)
+    const summaries = [...collected.entries.values()]
+      .map(entry => toSummary(entry.candidate))
+      .sort(compareSkillSummary)
+    const skills: SkillSummary[] = []
+    for (const summary of summaries) {
+      if (await this.accessAllowed(summary, options)) skills.push(summary)
+    }
     return {
-      skills: [...collected.entries.values()]
-        .map(entry => toSummary(entry.candidate))
-        .sort(compareSkillSummary),
+      skills,
       complete: collected.cacheable,
     }
   }
@@ -506,6 +536,7 @@ export class SkillRegistry extends Service {
     throwIfAborted(options.signal)
     const match = collected.entries.get(name)
     if (match === undefined) return undefined
+    if (!(await this.accessAllowed(toSummary(match.candidate), options))) return undefined
     const definition = await waitWithAbort(
       match.provider.get(match.candidate, options),
       options.signal,
@@ -517,6 +548,21 @@ export class SkillRegistry extends Service {
       return undefined
     }
     return definition
+  }
+
+  private async accessAllowed(
+    skill: SkillSummary,
+    options: SkillViewOptions,
+  ): Promise<boolean> {
+    for (const policy of this.accessPolicies) {
+      try {
+        if (!(await policy(skill, options))) return false
+      } catch (error) {
+        this.ctx.logger.warn(`skill access policy denied "${skill.name}" after failure`, error)
+        return false
+      }
+    }
+    return true
   }
 
   private async collect(options: SkillViewOptions): Promise<CollectResult> {

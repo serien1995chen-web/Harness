@@ -5,7 +5,7 @@ export interface DshAssertionInput {
   readonly name: string
   readonly avatarUrl?: string | null
   readonly teamId: string
-  readonly target?: 'knowledge' | 'team'
+  readonly target?: 'knowledge' | 'team' | 'skills'
   readonly invitationId?: string
   readonly parentOrigin?: string
   readonly lifetimeSeconds?: number

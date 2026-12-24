@@ -12,6 +12,8 @@
     "src/dsh-assertion.ts",
     "src/error.ts",
     "src/http.ts",
+    "src/product-binding.ts",
+    "src/product-prompt.ts",
     "src/prompt.ts",
     "src/schema.ts",
     "src/service.ts",
@@ -25,6 +27,9 @@
     { "path": "../../credentials/credentials" },
     { "path": "../../llm/llm" },
     { "path": "../../session/session-projection" },
+    { "path": "../../core/tools" },
+    { "path": "../../preset/agent-preset" },
+    { "path": "../../skill/skill" },
     { "path": "../../typert/protocol" },
     { "path": "../../util/error" }
   ]

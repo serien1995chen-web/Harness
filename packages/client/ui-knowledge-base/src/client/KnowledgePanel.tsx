@@ -1,4 +1,3 @@
-import { useEffect, useRef, useState } from 'react'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { InjectFace } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-theme/client'
@@ -7,6 +6,7 @@ import {
   EmbeddedWebFrame,
   IconWarningOutlineRegular,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { useEmbeddedPanelRefresh, useEmbeddedPanelTheme } from './embedded-panel-refresh.ts'
 import type { KnowledgePanelInjected } from './slots.ts'
 import css from './KnowledgePanel.module.css'
 
@@ -21,26 +21,8 @@ export type KnowledgePanelProps =
  * @returns the iframe workspace or an actionable failure state.
  */
 export function KnowledgePanel({ usePanel, refresh, t, useTheme }: KnowledgePanelProps) {
-  const panel = usePanel(value => value)
-  const [revision, setRevision] = useState(0)
-  const [preparing, setPreparing] = useState(true)
-  const mounted = useRef(false)
-  const themeRevision = useTheme(snapshot => snapshot.revision)
-  const colorScheme = useTheme(snapshot => snapshot.active.colorScheme)
-  const fontFamily = useTheme(snapshot => snapshot.fontFamilies.text)
-  const fontSize = useTheme(snapshot => snapshot.fontSizes.text)
-  useEffect(() => {
-    if (mounted.current) return
-    mounted.current = true
-    setPreparing(true)
-    void refresh().finally(() => { setPreparing(false) })
-  }, [refresh])
-  const retry = (): void => {
-    setRevision(value => value + 1)
-    setPreparing(true)
-    void refresh()
-      .finally(() => { setPreparing(false) })
-  }
+  const { panel, preparing, retry, revision } = useEmbeddedPanelRefresh(usePanel, refresh)
+  const theme = useEmbeddedPanelTheme(useTheme)
   return (
     <div className={css.page} data-knowledge-panel>
       {(panel.loading || preparing) && (
@@ -69,10 +51,7 @@ export function KnowledgePanel({ usePanel, refresh, t, useTheme }: KnowledgePane
           loadingLabel={t('panel.loading')}
           failureLabel={t('panel.failed')}
           retryLabel={t('panel.retry')}
-          themeRevision={themeRevision}
-          colorScheme={colorScheme}
-          fontFamily={fontFamily}
-          fontSize={fontSize}
+          {...theme}
           onRetry={retry}
         />
       )}

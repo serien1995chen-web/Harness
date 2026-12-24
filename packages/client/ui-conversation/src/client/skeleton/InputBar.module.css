@@ -131,6 +131,10 @@
   padding: 10px 12px 0;
 }
 
+.context {
+  min-width: 0;
+}
+
 /* Floating overlay anchor (menu / popupSelect shell): entries position
    themselves against the card (bottom: 100% + gap); closed entries render null. */
 .overlayAnchor {

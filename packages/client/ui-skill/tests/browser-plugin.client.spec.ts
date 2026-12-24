@@ -453,8 +453,8 @@ describe('lexicon', () => {
   })
 })
 
-describe('pick lands plain text', () => {
-  it('onPick returns the literal /name text with a closing space', async () => {
+describe('pick lands an atomic skill reference', () => {
+  it('onPick returns a removable /name chip that serializes to literal text', async () => {
     const { source } = await bench(listOk(CATALOG))
     const outcome = source.onPick({
       candidate: { name: 'commit-helper', description: 'commit flow' },
@@ -464,14 +464,21 @@ describe('pick lands plain text', () => {
       action: 'pick',
       span: { start: 0, end: 4, draftRev: 7 },
     })
-    expect(outcome).toEqual({ text: '/commit-helper ' })
+    expect(outcome).toEqual({
+      insert: {
+        source: 'skill',
+        ref: '/commit-helper',
+        label: '/commit-helper',
+        appearance: 'skill',
+        clipboardText: '/commit-helper ',
+      },
+    })
+    expect(await source.codec!.serialize('/commit-helper', new AbortController().signal))
+      .toBe('/commit-helper ')
   })
 
-  it('keeps the legacy reference codec removed and stays out of adjudication', async () => {
+  it('keeps host adjudication in the skill tool boundary', async () => {
     const { source } = await bench(listOk(CATALOG))
-    // Determinism lives host-side (the pre-step gesture boundary), so the
-    // source neither claims lines nor serializes reference markup.
-    expect(source.codec).toBeUndefined()
     expect(typeof source.matchSpace).toBe('undefined')
     expect(typeof source.matchEnter).toBe('undefined')
   })

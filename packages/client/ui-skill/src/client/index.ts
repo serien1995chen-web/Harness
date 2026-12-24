@@ -221,14 +221,20 @@ export function apply(ctx: ClientContext): void {
       return true
     },
     onPick({ candidate }) {
-      // Plain-text-reference decision (web-input-machine note): the pick
-      // lands plain text and the prompt ships the same
-      // literal. Determinism lives host-side — the host's
-      // pre-step boundary (dsh-tool-skill) recognizes the leading /name and
-      // injects the rendered body for every entry point. A name shared with a
-      // host command still resolves to the command: adjudication claims the
-      // line client-side before it ever becomes a prompt.
-      return { text: `/${candidate.name} ` }
+      const token = `/${candidate.name}`
+      return {
+        insert: {
+          source: 'skill',
+          ref: token,
+          label: token,
+          appearance: 'skill',
+          clipboardText: `${token} `,
+        },
+      }
+    },
+    codec: {
+      clipboardText: ref => `${ref} `,
+      serialize: ref => Promise.resolve(`${ref} `),
     },
   } satisfies InputTriggerSource
 
