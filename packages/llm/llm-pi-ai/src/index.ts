@@ -297,7 +297,13 @@ export function apply(ctx: Context, config: Config): void {
     profiles,
     resolveApiKey,
     auth,
-    prepareHeaders: (request, headers) => ctx.waterfall('llm-pi-ai/request-headers', request, headers, () => headers),
+    prepareHeaders: (request, headers) => {
+      const prepared = ctx.waterfall('llm-pi-ai/request-headers', request, headers, () => headers)
+      for (const [name, value] of Object.entries(ctx.llm.transportRequestHeaders(request))) {
+        prepared.set(name, value)
+      }
+      return prepared
+    },
     resolveAttachments: () => ctx.get('attachments'),
     resolveImageAccess: (attachments, ref) => resolveImageAttachmentAccess(
       attachments,

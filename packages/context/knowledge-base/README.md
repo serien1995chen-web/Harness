@@ -37,6 +37,14 @@ Mount the package in the Web profile with `KB_DSH_BRIDGE_SECRET` configured. Int
 | `tokenBudget` | `4000` | Retrieval budget |
 | `maxSpaces` | `20` | Maximum selected Spaces per Session |
 | `requestTimeoutMs` | `60000` | End-to-end request timeout |
+| `litellmUsageGatewayUrl` | `http://127.0.0.1:4000` | LiteLLM origin queried by the personal usage ledger |
+| `litellmUsageAdminKeyEnv` | `LITELLM_USAGE_ADMIN_KEY` | Credential reference for a `proxy_admin_viewer` LiteLLM key; it is read only by the Host |
+| `litellmUsageKeyHashes` | `[]` | SHA-256 hashes of platform virtual keys whose signed records enter the ledger |
+| `litellmUsageDatabasePath` | empty | SQLite path; empty selects `~/.dsh/token-usage.sqlite` |
+| `litellmUsageSyncIntervalMs` | `15000` | Background reconciliation interval |
+| `litellmUsageUsdToCnyRate` | `7.2000` | CNY-per-USD rate captured when a usage row first enters the ledger |
+
+The personal usage ledger queries LiteLLM's paginated Admin API with the read-only viewer credential and never reads its database tables. Harness model requests and knowledge-platform model calls attach a server-signed `x-litellm-spend-logs-metadata` claim derived from the configured bridge root. The ledger accepts only claims signed for the Harness or knowledge producer, scoped to a configured key hash, and stores normalized timing, model, Token, status, original nano-USD cost, and account fields. Prompts, responses, raw headers, and reusable keys stay outside the ledger. The `tokenUsage` Remote derives the account from the signed-in DeepSeek profile and accepts no account selector. It returns period and model-scoped lifetime totals, a continuous consumption series, and request and Token series for every matching model. Each row captures the configured CNY-per-USD rate on first import. Existing rows are migrated with the rate active at upgrade; later corrections preserve the original rate, while newly imported rows use the newly configured rate.
 
 ### Binding semantics
 

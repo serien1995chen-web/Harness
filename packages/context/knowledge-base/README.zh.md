@@ -38,6 +38,14 @@ kind: "package-reference"
 | `tokenBudget` | `4000` | 检索 token 预算 |
 | `maxSpaces` | `20` | 单会话最多知识库数 |
 | `requestTimeoutMs` | `60000` | 请求总超时 |
+| `litellmUsageGatewayUrl` | `http://127.0.0.1:4000` | 个人用量账本查询的 LiteLLM 地址 |
+| `litellmUsageAdminKeyEnv` | `LITELLM_USAGE_ADMIN_KEY` | `proxy_admin_viewer` LiteLLM 凭据的引用，仅由 Host 读取 |
+| `litellmUsageKeyHashes` | `[]` | 允许进入账本的平台虚拟密钥 SHA-256 哈希 |
+| `litellmUsageDatabasePath` | 空 | SQLite 路径；留空使用 `~/.dsh/token-usage.sqlite` |
+| `litellmUsageSyncIntervalMs` | `15000` | 后台对账间隔 |
+| `litellmUsageUsdToCnyRate` | `7.2000` | 每条用量首次进入账本时记录的美元兑人民币汇率 |
+
+个人用量账本使用只读查看凭据调用 LiteLLM 分页管理接口，不读取其数据库表。Harness 模型请求与知识库模型调用都会附带由服务端签名的 `x-litellm-spend-logs-metadata` 声明，签名密钥从配置的桥接根密钥按用途派生。账本只接受 Harness 或知识库生产者签出的声明，并限制在已配置的密钥哈希范围内；持久化内容仅为规范化后的时间、模型、Token、状态、原始 nano-USD 成本、人民币汇率和账号字段。提示词、回答、原始请求头与可复用密钥均不会进入账本。`tokenUsage` Remote 从已登录 DeepSeek 资料中取得账号，不接受账号选择参数，并返回期间与按模型全历史累计金额、连续消费趋势和各模型的请求次数与 Tokens 趋势。每条记录首次导入时保存当时的配置汇率；升级已有记录时使用升级当时启用的汇率，以后修正旧记录沿用原汇率，新导入记录使用新配置的汇率。
 
 ### 绑定语义
 

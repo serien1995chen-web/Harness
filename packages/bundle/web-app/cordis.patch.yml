@@ -79,6 +79,12 @@
         tokenBudget: 4000
         maxSpaces: 20
         requestTimeoutMs: 60000
+        litellmUsageGatewayUrl: !!js process.env.LITELLM_USAGE_GATEWAY_URL ?? 'http://127.0.0.1:4000'
+        litellmUsageAdminKeyEnv: LITELLM_USAGE_ADMIN_KEY
+        litellmUsageKeyHashes: !!js "(process.env.LITELLM_USAGE_KEY_HASHES ?? '').split(',').map(value => value.trim()).filter(Boolean)"
+        litellmUsageDatabasePath: !!js process.env.DSH_TOKEN_USAGE_DB ?? ''
+        litellmUsageSyncIntervalMs: 15000
+        litellmUsageUsdToCnyRate: !!js process.env.LITELLM_USAGE_USD_TO_CNY_RATE ?? '7.2000'
 
     - id: ui-knowledge-base
       name: '@deepseek-ai/dsh-client-ui-knowledge-base'
