@@ -30,7 +30,7 @@ export interface TokenUsageAttributionV2 {
 export type TokenUsageAttribution = TokenUsageAttributionV1 | TokenUsageAttributionV2
 
 function attributionKey(rootSecret: string, producer: TokenUsageProducer, version: 1 | 2 = 1): Buffer {
-  return createHmac('sha256', rootSecret).update('dsh-litellm-usage:' + producer + ':v' + version).digest()
+  return createHmac('sha256', rootSecret).update(`dsh-litellm-usage:${producer}:v${version}`).digest()
 }
 
 function attributionText(input: Omit<TokenUsageAttributionV1, 'signature'>): string {

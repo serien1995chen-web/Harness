@@ -1,4 +1,5 @@
 import { useEffect, useId, useState } from 'react'
+import type { KeyboardEvent as ReactKeyboardEvent } from 'react'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import css from './TokenUsageSection.module.css'
 
@@ -292,17 +293,33 @@ function AreaChart({ points, metric, title, value, copy }: {
           className={css.hoverGuide}
         />}
         {points.map((point, index) => <rect key={point.bucket} x={left + zoneWidth * index} y={top} width={zoneWidth} height={plotHeight}
-          className={css.hitZone} tabIndex={0} aria-label={point.label + ' ' + title}
-          onMouseEnter={() => { setActive(index) }}
-          onMouseLeave={() => { setActive(null) }}
-          onFocus={() => { setActive(index) }}
-          onBlur={() => { setActive(null) }}
-          onClick={() => { setActive(index) }}
-          onKeyDown={(event) => { if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { event.preventDefault(); setActive(moveActive(active ?? 0, points.length, event.key === 'ArrowLeft' ? 'left' : 'right')) } }} />)}
+          aria-label={point.label + ' ' + title} {...chartHitProps(index, active, points.length, setActive)} />)}
       </svg>
       {activePoint === undefined ? null : <TooltipCard title={activePoint.label} total={metric === 'tokens' ? activePoint.tokens.toLocaleString() : undefined} rows={rows} index={active ?? 0} length={points.length} />}
     </div>
   </div>
+}
+
+function chartHitProps(
+  index: number,
+  active: number | null,
+  length: number,
+  activate: (index: number | null) => void,
+) {
+  return {
+    className: css.hitZone,
+    tabIndex: 0,
+    onMouseEnter: () => { activate(index) },
+    onMouseLeave: () => { activate(null) },
+    onFocus: () => { activate(index) },
+    onBlur: () => { activate(null) },
+    onClick: () => { activate(index) },
+    onKeyDown: (event: ReactKeyboardEvent) => {
+      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+      event.preventDefault()
+      activate(moveActive(active ?? 0, length, event.key === 'ArrowLeft' ? 'left' : 'right'))
+    },
+  }
 }
 
 function pointKey(points: readonly { readonly bucket: string }[], index: number): string {
@@ -347,13 +364,7 @@ function SpendChart({ points, models, total }: { points: readonly SpendPoint[]; 
           className={css.hoverGuide}
         />}
         {points.map((point, index) => <rect key={point.bucket} x={left + slot * index} y={top} width={slot} height={plotHeight}
-          className={css.hitZone} tabIndex={0} aria-label={point.label + ' 消费金额'}
-          onMouseEnter={() => { setActive(index) }}
-          onMouseLeave={() => { setActive(null) }}
-          onFocus={() => { setActive(index) }}
-          onBlur={() => { setActive(null) }}
-          onClick={() => { setActive(index) }}
-          onKeyDown={(event) => { if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { event.preventDefault(); setActive(moveActive(active ?? 0, points.length, event.key === 'ArrowLeft' ? 'left' : 'right')) } }} />)}
+          aria-label={point.label + ' 消费金额'} {...chartHitProps(index, active, points.length, setActive)} />)}
       </svg>
       {activePoint === undefined ? null : <TooltipCard title={activePoint.label} rows={rows} index={active ?? 0} length={points.length} />}
     </div>
