@@ -130,6 +130,12 @@ async function mounted(options: {
     tokenBudget: 4_000,
     maxSpaces: 20,
     requestTimeoutMs: 2_000,
+    litellmUsageGatewayUrl: 'http://litellm.test',
+    litellmUsageAdminKeyEnv: 'LITELLM_USAGE_ADMIN_KEY',
+    litellmUsageKeyHashes: [],
+    litellmUsageDatabasePath: ':memory:',
+    litellmUsageSyncIntervalMs: 15_000,
+    litellmUsageUsdToCnyRate: '7.2000',
   })
   onTestFinished(async () => {
     vi.unstubAllGlobals()

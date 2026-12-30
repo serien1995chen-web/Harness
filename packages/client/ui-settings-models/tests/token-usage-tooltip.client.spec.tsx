@@ -15,6 +15,12 @@ const copy: Record<string, string> = {
 const amount = (usd: number) => ({ nanoUsd: usd, nanoCny: usd * 72 / 10, ratesMicros: [7_200_000] })
 const buckets = ['20:00 ~ 21:00', '21:00 ~ 22:00']
 
+function requiredElement<T>(items: readonly T[], index: number): T {
+  const item = items[index]
+  if (item === undefined) throw new Error('Missing expected test element at index ' + String(index))
+  return item
+}
+
 function snapshot(): TokenUsageSnapshot {
   const models = ['alpha', 'beta', 'unknown-cache'].map((modelId, modelIndex) => ({
     modelId,
@@ -53,7 +59,7 @@ describe('usage chart tooltips', () => {
     fireEvent.mouseLeave(spendZone)
     expect(screen.queryByRole('tooltip')).toBeNull()
 
-    const requestZone = screen.getAllByLabelText('20:00 ~ 21:00 API 请求次数')[0]
+    const requestZone = requiredElement(screen.getAllByLabelText('20:00 ~ 21:00 API 请求次数'), 0)
     fireEvent.mouseEnter(requestZone)
     expect(screen.getByRole('tooltip').textContent).toContain('请求次数269')
   })
@@ -63,7 +69,7 @@ describe('usage chart tooltips', () => {
     const props = { load, t: (key: string) => copy[key] ?? key } as TokenUsageSectionProps
     render(<TokenUsageSection {...props} />)
     await waitFor(() => { expect(screen.getAllByLabelText('20:00 ~ 21:00 Tokens').length).toBe(3) })
-    const known = screen.getAllByLabelText('20:00 ~ 21:00 Tokens')[0]
+    const known = requiredElement(screen.getAllByLabelText('20:00 ~ 21:00 Tokens'), 0)
     fireEvent.mouseEnter(known)
     expect(screen.getByRole('tooltip').textContent).toContain('86,547,966')
     expect(screen.getByRole('tooltip').textContent).toContain('输入（命中缓存）86,204,800')
@@ -73,7 +79,7 @@ describe('usage chart tooltips', () => {
     expect(screen.getByRole('tooltip').textContent).toContain('21:00 ~ 22:00')
     fireEvent.mouseLeave(known)
 
-    const unavailable = screen.getAllByLabelText('20:00 ~ 21:00 Tokens')[2]
+    const unavailable = requiredElement(screen.getAllByLabelText('20:00 ~ 21:00 Tokens'), 2)
     fireEvent.mouseEnter(unavailable)
     expect(screen.getByRole('tooltip').textContent).toContain('输入（命中缓存）—')
     expect(screen.getByRole('tooltip').textContent).toContain('输入（未命中缓存）—')
