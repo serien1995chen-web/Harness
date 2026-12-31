@@ -92,6 +92,25 @@ export interface LlmErrorOptions extends ErrorOptions {
   offloadImages?: number
 }
 
+/** One host-owned transport header contribution for a prepared model request. */
+export interface LlmTransportHeaderContext {
+  /** Resolved provider route. */
+  readonly provider: string
+  /** Provider model id after route resolution. */
+  readonly model: string
+  /** Endpoint selected for this exact request. */
+  readonly baseURL: string
+  /** Durable Session that owns the request, when it belongs to one. */
+  readonly sessionId?: string
+  /** Auxiliary request purpose, when declared by the producer. */
+  readonly purpose?: string
+}
+
+/** Synchronous host hook that returns request-owned transport headers. */
+export type LlmTransportHeaderContributor = (
+  context: Readonly<LlmTransportHeaderContext>,
+) => Readonly<Record<string, string>> | undefined
+
 /**
  * Typed error for LLM-related failures. Extends {@link HarnessError}, so the
  * `code` string (e.g. `AUTH`, `RATE_LIMIT`, `NO_ADAPTER`) is shared taxonomy.
@@ -340,9 +359,37 @@ export class LlmRuntime extends TypertRemoteService {
     string,
     (request: LlmModelDiscoveryRequest, signal?: AbortSignal) => Promise<readonly LlmDiscoveredModel[]>
   >()
+  private readonly transportHeaderContributors = new Set<LlmTransportHeaderContributor>()
 
   constructor(ctx: Context) {
     super(ctx, 'llm')
+  }
+
+  /**
+   * Register a host-only transport header contributor. The caller owns the
+   * disposer and invokes it when its fiber unloads. Contributors never enter
+   * model messages or the Session log.
+   * @param contributor - synchronous header producer.
+   * @returns an idempotent disposer for this registration.
+   */
+  registerTransportHeaderContributor(contributor: LlmTransportHeaderContributor): () => void {
+    this.transportHeaderContributors.add(contributor)
+    return () => { this.transportHeaderContributors.delete(contributor) }
+  }
+
+  /**
+   * Collect host transport headers for one adapter request.
+   * @param context - immutable routing facts for the prepared request.
+   * @returns a detached header map in contributor registration order.
+   */
+  transportRequestHeaders(context: Readonly<LlmTransportHeaderContext>): Readonly<Record<string, string>> {
+    const headers: Record<string, string> = {}
+    for (const contributor of this.transportHeaderContributors) {
+      const contributed = contributor(context)
+      if (contributed === undefined) continue
+      for (const [name, value] of Object.entries(contributed)) headers[name] = value
+    }
+    return Object.freeze(headers)
   }
 
   /** Notify topology observers without letting one broken listener veto the commit. */

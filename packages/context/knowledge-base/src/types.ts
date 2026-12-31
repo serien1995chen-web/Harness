@@ -86,6 +86,83 @@ export interface KnowledgeLaunchValue {
   readonly url: string
 }
 
+/** Time bucket used by the personal Token usage chart. */
+export type TokenUsageBucket = 'hour' | 'day' | 'month'
+
+/** Normalized LiteLLM outcome shown in personal usage. */
+export type TokenUsageStatus = 'success' | 'failed' | 'unknown'
+
+/** Read-only query for the signed-in account's LiteLLM usage. */
+export interface TokenUsageQuery {
+  /** Inclusive UTC ISO timestamp. */
+  readonly from: string
+  /** Exclusive UTC ISO timestamp. */
+  readonly to: string
+  /** IANA zone used only to label time buckets. */
+  readonly timezone: string
+  /** Bucket width selected by the caller for this range. */
+  readonly bucket: TokenUsageBucket
+  /** Exact LiteLLM public model alias, when filtered. */
+  readonly modelId?: string | undefined
+}
+
+/** Integer money totals retaining both the gateway source and recorded-rate display conversion. */
+export interface TokenUsageAmount {
+  readonly nanoUsd: number
+  readonly nanoCny: number
+  /** Distinct CNY-per-USD rates, in micros, recorded on the included rows. */
+  readonly ratesMicros: readonly number[]
+}
+
+/** One continuous timestamp bucket in the overall consumption chart. */
+export interface TokenUsageSpendPoint extends TokenUsageAmount {
+  readonly bucket: string
+  readonly label: string
+  readonly startAt: string
+  readonly endAt: string
+}
+
+/** One continuous timestamp bucket for model-level request and Token charts. */
+export interface TokenUsageModelPoint {
+  readonly bucket: string
+  readonly label: string
+  readonly startAt: string
+  readonly endAt: string
+  readonly cost: TokenUsageAmount
+  readonly requests: number
+  readonly tokens: number
+  /** Null when any included invocation lacked valid cache telemetry. */
+  readonly inputCacheHitTokens: number | null
+  /** prompt tokens minus cache-hit tokens; null when cache telemetry is unavailable. */
+  readonly inputCacheMissTokens: number | null
+  readonly outputTokens: number
+}
+
+/** Request and Token series for one public LiteLLM model alias. */
+export interface TokenUsageModelSeries {
+  readonly modelId: string
+  readonly requests: number
+  readonly tokens: number
+  readonly points: readonly TokenUsageModelPoint[]
+}
+
+/** Atomic snapshot powering cards and all three charts together. */
+export interface TokenUsageDashboard {
+  readonly status: 'ready' | 'syncing' | 'sign-in-required' | 'not-configured' | 'stale'
+  readonly currency: 'CNY'
+  readonly summary: {
+    readonly requests: number
+    readonly tokens: number
+    readonly periodCost: TokenUsageAmount
+    /** Current account and model-scope lifetime total; independent of the selected time range. */
+    readonly cumulativeCost: TokenUsageAmount
+  }
+  readonly spendSeries: readonly TokenUsageSpendPoint[]
+  readonly models: readonly TokenUsageModelSeries[]
+  /** Public model aliases present anywhere in the current account's attributable history. */
+  readonly availableModels: readonly string[]
+}
+
 /** One immutable product skill selected by a Session. */
 export interface ProductSkillReference {
   readonly id: string

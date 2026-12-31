@@ -5,6 +5,7 @@ import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { Service, type Context } from '@deepseek-ai/cordis'
 import type { PreStepDecision } from '@deepseek-ai/dsh-agent'
+import type { LlmTransportHeaderContext } from '@deepseek-ai/dsh-llm'
 import { credentialRef, credentialRefConfigured } from '@deepseek-ai/dsh-credentials'
 import { resolveCredentialRef } from '@deepseek-ai/dsh-credentials'
 import type { Session } from '@deepseek-ai/dsh-session'
@@ -32,6 +33,12 @@ import {
 } from './product-prompt.ts'
 import { extractKnowledgeQuestion, knowledgeContextMessages } from './prompt.ts'
 import {
+  parseUsdToCnyRateMicros,
+  signTokenUsageAttribution,
+  tokenUsageAttributionHeader,
+} from './token-usage.ts'
+import { TokenUsageLedger } from './token-usage-ledger.ts'
+import {
   bindRequestSchema,
   clearRequestSchema,
   launchRequestSchema,
@@ -50,6 +57,8 @@ import type {
   KnowledgeSpacesRequest,
   KnowledgeSpacesValue,
   KnowledgeTeamsValue,
+  TokenUsageDashboard,
+  TokenUsageQuery,
   ProductSkillBindRequest,
   ProductSkillBinding,
   ProductSkillClearRequest,
@@ -189,11 +198,16 @@ export class KnowledgeBaseService extends TypertRemoteService {
     'sessionProjections',
     'sessions',
     'tools',
+    'llm',
   ]
 
   private readonly http: KnowledgeBaseHttpClient
   private readonly keyRef
   private readonly bridgeSecretRef
+  private readonly usageKeyRef
+  private readonly usageLedger: TokenUsageLedger
+  private usageAccountId: string | undefined
+  private usageRootSecret: string | undefined
   private readonly bindingTails = new Map<string, Promise<void>>()
   private readonly nativeAccessCache = new WeakMap<object, Promise<ReadonlySet<string>>>()
   private readonly productSkillInvalidators = new Map<SessionId, () => void>()
@@ -209,9 +223,37 @@ export class KnowledgeBaseService extends TypertRemoteService {
     this.http = new KnowledgeBaseHttpClient(config)
     this.keyRef = credentialRef(config.apiKeyEnv)
     this.bridgeSecretRef = credentialRef(config.bridgeSecretEnv)
+    this.usageKeyRef = credentialRef(config.litellmUsageAdminKeyEnv)
+    this.usageLedger = new TokenUsageLedger({
+      gatewayUrl: config.litellmUsageGatewayUrl,
+      allowedKeyHashes: new Set(config.litellmUsageKeyHashes),
+      databasePath: config.litellmUsageDatabasePath || join(homedir(), '.dsh', 'token-usage.sqlite'),
+      syncIntervalMs: config.litellmUsageSyncIntervalMs,
+      usdToCnyRateMicros: parseUsdToCnyRateMicros(config.litellmUsageUsdToCnyRate),
+      readAdminKey: () => resolveCredentialRef(this.ctx, this.usageKeyRef),
+      readRootSecret: () => resolveCredentialRef(this.ctx, this.bridgeSecretRef),
+    })
   }
 
   protected async [Service.init](): Promise<void> {
+    await this.refreshUsageAttributionIdentity()
+    const usageIdentityTimer = setInterval(() => {
+      if (this.usageAccountId === undefined || this.usageRootSecret === undefined) {
+        void this.refreshUsageAttributionIdentity()
+      }
+    }, 5_000)
+    usageIdentityTimer.unref()
+    const disposeUsageHeaders = this.ctx.llm.registerTransportHeaderContributor(context =>
+      this.usageAttributionHeaders(context))
+    this.ctx.effect(() => () => {
+      clearInterval(usageIdentityTimer)
+      disposeUsageHeaders()
+    }, 'knowledge-base: Token usage attribution headers')
+    this.ctx.on('credentials/record-updated', () => { void this.refreshUsageAttributionIdentity() })
+    this.ctx.effect(() => {
+      this.usageLedger.start()
+      return () => this.usageLedger.close()
+    }, 'knowledge-base: personal Token usage ledger')
     this.projection = await this.ctx.sessionProjections.register(knowledgeBindingProjection)
     this.productProjection = await this.ctx.sessionProjections.register(productSkillBindingProjection)
     this.ctx.on('agent/created', ({ agent }) => {
@@ -354,6 +396,75 @@ export class KnowledgeBaseService extends TypertRemoteService {
         }
       },
     }))
+  }
+
+  private async refreshUsageAttributionIdentity(): Promise<void> {
+    const [identity, secret] = await Promise.all([
+      this.accountIdentity(),
+      resolveCredentialRef(this.ctx, this.bridgeSecretRef),
+    ])
+    this.usageAccountId = identity?.accountId
+    this.usageRootSecret = secret
+  }
+
+  private usageAttributionHeaders(context: Readonly<LlmTransportHeaderContext>): Readonly<Record<string, string>> | undefined {
+    if (this.usageAccountId === undefined || this.usageRootSecret === undefined) return undefined
+    try {
+      const requestUrl = new URL(context.baseURL)
+      const gatewayUrl = new URL(this.config.litellmUsageGatewayUrl)
+      const loopback = (host: string): boolean => host === 'localhost' || host === '127.0.0.1' || host === '[::1]'
+      const sameGateway = requestUrl.protocol === gatewayUrl.protocol
+        && requestUrl.port === gatewayUrl.port
+        && (requestUrl.hostname === gatewayUrl.hostname
+          || (loopback(requestUrl.hostname) && loopback(gatewayUrl.hostname)))
+      if (!sameGateway) return undefined
+    } catch (_invalidModelEndpoint) {
+      return undefined
+    }
+    const claim = signTokenUsageAttribution({
+      rootSecret: this.usageRootSecret,
+      producer: 'harness',
+      accountId: this.usageAccountId,
+      requestId: randomUUID(),
+    })
+    return { 'x-litellm-spend-logs-metadata': tokenUsageAttributionHeader(claim) }
+  }
+
+  /**
+   * Read one snapshot owned by the currently signed-in account. The wire
+   * request has no account selector; even an administrator sees only this
+   * account's signed rows.
+   * @param query - bounded time, model, and bucket selection.
+   * @returns cards and all chart series generated from one ledger read.
+   */
+  @Remote('tokenUsage')
+  async tokenUsage(query: TokenUsageQuery): Promise<TokenUsageDashboard> {
+    if (typeof query.from !== 'string' || typeof query.to !== 'string'
+      || typeof query.timezone !== 'string' || !['hour', 'day', 'month'].includes(query.bucket)
+      || (query.modelId !== undefined && (typeof query.modelId !== 'string' || query.modelId.length > 256))) {
+      throw new RemoteError('gateway/bad-request', 'invalid Token usage query', {})
+    }
+    const identity = await this.accountIdentity()
+    if (identity !== null) this.usageAccountId = identity.accountId
+    const base = {
+      currency: 'CNY' as const,
+      summary: {
+        requests: 0,
+        tokens: 0,
+        periodCost: { nanoUsd: 0, nanoCny: 0, ratesMicros: [] },
+        cumulativeCost: { nanoUsd: 0, nanoCny: 0, ratesMicros: [] },
+      },
+      spendSeries: [], models: [], availableModels: [],
+    }
+    if (identity === null) return { status: 'sign-in-required', ...base }
+    try {
+      return this.usageLedger.query(identity.accountId, query)
+    } catch (error) {
+      if (error instanceof TypeError) {
+        throw new RemoteError('gateway/bad-request', error.message, {})
+      }
+      throw error
+    }
   }
 
   private installProductSkillProvider(
@@ -627,6 +738,8 @@ export class KnowledgeBaseService extends TypertRemoteService {
           'KNOWLEDGE_BASE_ACCOUNT_REQUIRED',
         )
       }
+      this.usageAccountId = identity.accountId
+      this.usageRootSecret = bridgeSecret
       return {
         authorization: `Bearer ${signDshAssertion({
           accountId: identity.accountId,

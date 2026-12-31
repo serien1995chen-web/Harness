@@ -17,6 +17,8 @@
     "src/prompt.ts",
     "src/schema.ts",
     "src/service.ts",
+    "src/token-usage.ts",
+    "src/token-usage-ledger.ts",
     "src/types.ts"
   ],
   "references": [

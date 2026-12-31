@@ -22,6 +22,18 @@ export interface Config {
   maxSpaces: number
   /** End-to-end HTTP timeout in milliseconds. */
   requestTimeoutMs: number
+  /** LiteLLM Admin API origin used only by the personal usage ledger. */
+  litellmUsageGatewayUrl: string
+  /** Credential reference for a read-only LiteLLM usage viewer key. */
+  litellmUsageAdminKeyEnv: string
+  /** SHA-256 hashes of the virtual keys whose signed usage may enter the ledger. */
+  litellmUsageKeyHashes: string[]
+  /** SQLite file kept beside Harness data; empty selects `$HOME/.dsh/token-usage.sqlite`. */
+  litellmUsageDatabasePath: string
+  /** Background gateway reconciliation interval in milliseconds. */
+  litellmUsageSyncIntervalMs: number
+  /** Configured CNY-per-USD rate captured when a usage row first enters the ledger. */
+  litellmUsageUsdToCnyRate: string
 }
 
 /** Cordis validation and defaults for the integration. */
@@ -36,4 +48,10 @@ export const Config: z<Config> = z.object({
   tokenBudget: z.number().step(1).min(100).max(20_000).default(4_000),
   maxSpaces: z.number().step(1).min(1).max(20).default(20),
   requestTimeoutMs: z.number().step(1).min(1).default(60_000),
+  litellmUsageGatewayUrl: z.string().default('http://127.0.0.1:4000'),
+  litellmUsageAdminKeyEnv: z.string().role('credential-ref').default('LITELLM_USAGE_ADMIN_KEY'),
+  litellmUsageKeyHashes: z.array(z.string()).default([]),
+  litellmUsageDatabasePath: z.string().default(''),
+  litellmUsageSyncIntervalMs: z.number().step(1).min(1_000).max(3_600_000).default(15_000),
+  litellmUsageUsdToCnyRate: z.string().default('7.2000'),
 })

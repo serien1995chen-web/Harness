@@ -19,6 +19,8 @@ import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 // (settings/credentials invalidations ride the allowlist) into this program.
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import { ModelsSection } from './ModelsSection.tsx'
+import { TokenUsageSection, type TokenUsageInjected, type TokenUsageQuery, type TokenUsageSnapshot } from './TokenUsageSection.tsx'
+import * as tokenUsageLocales from './token-usage-locales.ts'
 import type { ModelsSectionInjected } from './ModelsSection.tsx'
 import { DeepSeekOnboardingDialog } from './DeepSeekOnboardingDialog.tsx'
 import type { DeepSeekOnboardingInjected } from './DeepSeekOnboardingDialog.tsx'
@@ -40,6 +42,8 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     /** The Models page + product-onboarding copy. */
     'settings.models': ModelsKey
+    /** The personal LiteLLM Token usage section. */
+    'settings.tokenUsage': keyof typeof tokenUsageLocales.zh
   }
 }
 
@@ -70,7 +74,7 @@ export function refreshIfLoaded(controller: ModelsSettingsStore): void {
  * constrained; registration depends on each slot through `slots.inject()`.
  */
 export const inject = [
-  'slots', 'locale', 'remote', 'remote.credentials', 'remote.llm', 'remote.settings', 'remote.session',
+  'slots', 'locale', 'remote', 'remote.credentials', 'remote.knowledgeBase', 'remote.llm', 'remote.settings', 'remote.session',
   'configForms', 'settingsSchema',
 ]
 
@@ -89,6 +93,16 @@ export function apply(ctx: ClientContext, config: SyncedConfig<ModelsConfig>): v
     subscribe: listener => config.credentialOnboarding.subscribe(listener),
   }
   ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'ui-settings-models: copy dictionaries')
+  ctx.effect(() => ctx.locale.register('settings.tokenUsage', {
+    zh: tokenUsageLocales.zh,
+    en: tokenUsageLocales.en,
+    ja: tokenUsageLocales.ja,
+    es: tokenUsageLocales.es,
+    fr: tokenUsageLocales.fr,
+    de: tokenUsageLocales.de,
+    ru: tokenUsageLocales.ru,
+    pt: tokenUsageLocales.pt,
+  }), 'ui-settings-models: Token usage copy dictionaries')
 
   const schema = createSettingsSchemaOperations(ctx.settingsSchema)
   // Bound once here, where the Remote namespaces are declared in this plugin's
@@ -98,6 +112,15 @@ export function apply(ctx: ClientContext, config: SyncedConfig<ModelsConfig>): v
   // Registration-time text (the nav label thunk) and the inject faces share
   // one bound translate; copy freshness rides the locale revision.
   const t = ctx.locale.bind(NS) as ModelsSectionInjected['t']
+  const usageT = ctx.locale.bind('settings.tokenUsage')
+  const usageRemote = ctx.remote as typeof ctx.remote & {
+    knowledgeBase: {
+      tokenUsage(query: TokenUsageQuery): Promise<
+        | { readonly ok: true; readonly value: TokenUsageSnapshot }
+        | { readonly ok: false; readonly error: { readonly code: string; readonly message: string } }
+      >
+    }
+  }
   const injected = (): ModelsSectionInjected => ({
     controller,
     hooks: { snapshot: controller.store },
@@ -151,6 +174,23 @@ export function apply(ctx: ClientContext, config: SyncedConfig<ModelsConfig>): v
       'settings.models.footer': { kind: 'list', scope: 'root' },
     },
   }, ModelsSection))
+  ctx.slots.inject('settings.section', () => ctx.slots.register({
+    name: 'settings.section',
+    id: 'token-usage',
+    order: 20,
+    label: () => usageT('nav'),
+    locale: 'settings.tokenUsage',
+    inject: (): TokenUsageInjected => ({
+      load: async (query) => {
+        const result = await usageRemote.knowledgeBase.tokenUsage(query)
+        if (!result.ok) {
+          console.error('Token usage query failed', result.error.code, result.error.message)
+          throw new Error(`${result.error.code}: ${result.error.message}`)
+        }
+        return result.value
+      },
+    }),
+  }, TokenUsageSection))
   if (!nativeShell) ctx.slots.inject('settings.onboarding', () => ctx.slots.register({
     name: 'settings.onboarding',
     id: 'welcome-notice',
